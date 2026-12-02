@@ -434,7 +434,7 @@ parse_Primary(n.content)}catch(l){}a="/EncryptionInfo";n=Qe.find(e,a);if(!n||!n.
 <script src="calpush.js"></script><script src="alarmedit.js"></script><script src="labelread.js"></script><script src="addressfind.js"></script><script src="sheetfill.js"></script><script src="jobrefresh.js"></script><script src="gsignin.js"></script><script src="calpick.js"></script><script src="pdflib.js"></script><script src="transfer.js"></script><script src="firebase-config.js"></script><script src="livesync.js"></script><script src="visittype.js"></script><script src="portaldata.js"></script><script src="certificate.js"></script><script src="invoice.js"></script><script src="requests.js"></script><script src="portaladmin.js"></script>
 <script>'use strict';
 /* Clarence Coast Smoke Alarms – on-site worksheet app. All job data stays on this device (localStorage + IndexedDB for photos). */
-const APP_VERSION='2.64.0 (20261126)';
+const APP_VERSION='2.65.0 (20261202)';
 /* Live Google Calendar sync. Paste an OAuth *Web* client id below. Leave it empty to keep file import only — the app still runs.
    Google Cloud Console: enable the Calendar API, then create an OAuth client (type Web application).
    Authorized JavaScript origins must include the GitHub Pages origin, https://adamcw68.github.io
@@ -1640,6 +1640,45 @@ function openDayPdf(){
   $('#dayws').onclick=()=>download('worksheets');
   $('#daycc').onclick=()=>download('certificates');
   paintDayPdf()}
+function downloadJobPdf(id){
+  const j=JOBS.find(x=>x.id===id);
+  if(!j||!window.CCSACertificate||!CCSACertificate.buildOneWorksheet){toast('That PDF was not made.');return}
+  const built=CCSACertificate.buildOneWorksheet(j,FORMS[j.id]||{},dayAbn());
+  if(!built.bytes){toast('That PDF was not made.');return}
+  saveDayFile(built.bytes,built.name);
+  toast('Worksheet PDF download started. Nothing was sent.');
+}
+function paintAgentPdf(){
+  if(!window.CCSACertificate||!CCSACertificate.agentPlan)return;
+  const agency=($('#agentpick')&&$('#agentpick').value)||'';
+  const label=($('#agentpick')&&$('#agentpick').selectedOptions&&$('#agentpick').selectedOptions[0]&&$('#agentpick').selectedOptions[0].textContent)||agency;
+  const plan=CCSACertificate.agentPlan(JOBS,FORMS,{agency:agency,label:label});
+  const count=$('#agentcount'),skip=$('#agentskip'),ws=$('#agentws'),cc=$('#agentcc');
+  if(count)count.textContent=plan.worksheetCount+' worksheet'+(plan.worksheetCount===1?'':'s')+' · '+plan.certificateCount+' compliance certificate'+(plan.certificateCount===1?'':'s')+'.';
+  const inn=$('#agentin');
+  if(inn)inn.innerHTML=(plan.worksheets||[]).map(item=>`<li>${esc(item.address)}</li>`).join('')||'<li>None</li>';
+  const lines=(plan.skipped||[]).concat(plan.notes||[]);
+  if(skip)skip.innerHTML=lines.map(item=>`<li>${esc(item.address)} — ${esc(item.reason)}</li>`).join('')||'<li>None</li>';
+  if(ws){ws.disabled=!plan.worksheetCount;ws.textContent=plan.worksheetCount?'Download '+plan.worksheetFile:'Download worksheets PDF'}
+  if(cc){cc.disabled=!plan.certificateCount;cc.textContent=plan.certificateCount?'Download '+plan.certificateFile:'Download certificates PDF'}}
+function openAgentPdf(){
+  const old=document.getElementById('agentgate');if(old)old.remove();
+  const agencies=window.CCSAPortalData&&CCSAPortalData.agencies?CCSAPortalData.agencies():[];
+  const opts=agencies.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+  const g=document.createElement('div');g.id='agentgate';g.className='gate daygate';g.setAttribute('role','dialog');g.setAttribute('aria-modal','true');g.setAttribute('aria-labelledby','agenttitle');
+  g.innerHTML=`<div class="gbox"><h2 id="agenttitle">PDFs by agent</h2><p>Finished jobs for one agent, including archived jobs. Worksheets are one PDF. Compliance certificates for passing jobs are a separate PDF. Each job starts on a new page. Unfinished jobs are left out. Service reports are not included.</p><label for="agentpick">Agent</label><select class="t" id="agentpick">${opts}<option value="private">Private Owner</option></select><p id="agentcount"></p><p class="note">In this PDF</p><ul class="dayskip" id="agentin"></ul><p class="note">Not in this PDF</p><ul class="dayskip" id="agentskip"></ul><div class="stack"><button type="button" class="btn pri" id="agentws">Download worksheets PDF</button><button type="button" class="btn pri" id="agentcc">Download certificates PDF</button><button type="button" class="btn" id="agentclose">Close</button></div></div>`;
+  document.body.appendChild(g);
+  const pick=$('#agentpick');if(pick)pick.onchange=paintAgentPdf;
+  $('#agentclose').onclick=()=>g.remove();
+  g.onclick=e=>{if(e.target===g)g.remove()};
+  function download(kind){
+    const agency=($('#agentpick')&&$('#agentpick').value)||'';
+    const label=($('#agentpick')&&$('#agentpick').selectedOptions&&$('#agentpick').selectedOptions[0]&&$('#agentpick').selectedOptions[0].textContent)||agency;
+    const plan=CCSACertificate.buildAgentFiles(JOBS,FORMS,{agency:agency,label:label,abn:dayAbn()});
+    saveDayFile(kind==='worksheets'?plan.worksheetBytes:plan.certificateBytes,kind==='worksheets'?plan.worksheetFile:plan.certificateFile)}
+  $('#agentws').onclick=()=>download('worksheets');
+  $('#agentcc').onclick=()=>download('certificates');
+  paintAgentPdf()}
 function renderList(){
   clearHead();$('#ttl').textContent='Jobs';$('#hbtn').textContent='Load sheet';$('#hbtn').className='';$('#hbtn').onclick=()=>{IMPMODE='add';$('#file').click()};
   const m=$('main');m.onclick=m.oninput=m.onchange=null; // drop job-form delegates
@@ -1654,7 +1693,7 @@ function renderList(){
   const list=visibleJobs();const nd=act.filter(done).length,hasRoute=JOBS.some(j=>j.order!=null||(j.svc&&!isNaN(Date.parse(j.svc)))),pg=dayProgress();
   m.innerHTML=`${hostingBannerHTML()}${syncHTML()}${portalHTML()}${libEntry()}<div class="prog" id="prog"><div class="pt"><b>${pg.label}: ${pg.n} of ${pg.of}</b> archived/done</div><div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="${pg.of}" aria-valuenow="${pg.n}"><i style="width:${pg.of?Math.round(100*pg.n/pg.of):0}%"></i></div></div>
   <form class="tools" id="qform" role="search"><input id="q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Search address, agent, contact…" aria-label="Search for address" value="${esc(UI.q)}"><select id="sort" aria-label="Sort"><option value="route">${calSort?'Calendar order':hasRoute?'Route order':'Sheet order'}</option>${calSort?'':`<option value="date">Date</option><option value="town">Town</option><option value="source">Source sheet</option>`}</select></form>
-  <div class="row" style="margin-top:0"><button type="button" class="btn" id="dayopen">Day PDF</button></div>
+  <div class="row" style="margin-top:0"><button type="button" class="btn" id="dayopen">Day PDF</button><button type="button" class="btn" id="agentpdf">PDFs by agent</button></div>
   ${searching?'<p class="note" id="qnote">Search includes to-do, completed and archived jobs. Each card keeps its Archived or Done label.</p>':''}
   <div class="jobfilt"><div class="seg" role="tablist" aria-label="Show to-do or completed jobs">${[['all','All '+act.length],['todo','To do '+(act.length-nd)],['done','Done '+nd],['arch','Archived ('+na+')']].map(([k,t])=>`<button type="button" data-f="${k}" role="tab" aria-selected="${UI.filter===k}" class="t-${k} ${UI.filter===k?'on':''}">${t}</button>`).join('')}</div></div>
   ${calBarHTML()}
@@ -1669,6 +1708,7 @@ function renderList(){
   $('#q').oninput=e=>{UI.q=e.target.value;save(LS.ui,UI);paintJobCards()};
   $('#sort').onchange=e=>{UI.sort=e.target.value;save(LS.ui,UI);renderList()};
   if($('#dayopen'))$('#dayopen').onclick=openDayPdf;
+  if($('#agentpdf'))$('#agentpdf').onclick=openAgentPdf;
   bindCalendarControls();
   bindCalEntries(m);bindLibEntry();
   if($('#srcf'))$('#srcf').onchange=e=>{UI.src=e.target.value==='*'?null:e.target.value;save(LS.ui,UI);renderList()};
@@ -1695,6 +1735,7 @@ function bindJobCards(root){
   root.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>{const j=JOBS.find(x=>x.id===b.dataset.done);const f=formFor(j);const go=()=>{applyDone(f,!f.done);touch(j.id);save(LS.forms,FORMS);renderList();portalNudge();if(f.done){offerArchive(j);noteMarkedDone(j)}else hideSnack()};if(f.done)go();else cleanGate(j,f,'mark done',go)});
   root.querySelectorAll('[data-arch]').forEach(b=>b.onclick=()=>archiveJobs([b.dataset.arch]));
   root.querySelectorAll('[data-offvisit]').forEach(b=>b.onclick=()=>addOffAnnualVisit(b.dataset.offvisit));
+  root.querySelectorAll('[data-pdf]').forEach(b=>b.onclick=()=>downloadJobPdf(b.dataset.pdf));
   root.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>restoreJobs([b.dataset.restore]));
   root.querySelectorAll('.swp>.card[data-id]').forEach(c=>bindSwipe(c,c.dataset.id,c.parentElement.classList.contains('r')?'right':'left'));
 }
@@ -1729,7 +1770,7 @@ function card(j){
   <div class="meta">👤 ${esc(j.contact||'—')} · 🔔 ${j.alarms??'?'} alarm${j.alarms==1?'':'s'} · 🪜 ${esc(j.ladder||'—')}</div>
   <div class="row">${tel.map(phoneLink).join('')||'<button disabled>No phone</button>'}<a href="${maps}" target="_blank" rel="noopener">🗺️ Map</a></div>
   <div class="row act"><a class="pri wide" href="#job/${encodeURIComponent(j.id)}">📝 Worksheet</a>${ar?`<button data-restore="${esc(j.id)}" class="unarch">↩️ Unarchive</button>`:`<button data-done="${esc(j.id)}" class="${done?'':'good'}">${done?'Undo done':'✓ Done'}</button><button data-arch="${esc(j.id)}" class="archbtn" aria-label="Archive job">📥 Archive</button>`}</div>
-  <div class="row"><button type="button" data-offvisit="${esc(j.id)}">Add off-annual visit</button></div></div></div>`;
+  <div class="row"><button type="button" data-pdf="${esc(j.id)}">Download PDF</button><button type="button" data-offvisit="${esc(j.id)}">Add off-annual visit</button></div></div></div>`;
 }
 function visitBoxHTML(f){
   f=f||{};
@@ -1941,8 +1982,9 @@ function renderJob(id){
    <label class="tog">Job done<input type="checkbox" data-path="done" ${f.done?'checked':''}></label>
    <section id="svcreport"><h2>Service report</h2><p class="note">${serviceCert(j)?'For the agency. Tenant names, phone numbers and email addresses are not on it.':'The service report is available once this job is marked done.'}</p>${serviceCert(j)?`<div class="row"><button type="button" class="btn" id="svopen">View service report</button><button type="button" class="btn pri" id="svdown">Download PDF</button>${complianceOffer(j)?'<button type="button" class="btn" id="ccopen">Compliance certificate</button>':''}</div>`:''}</section>
    <div class="donepr" id="donepr" hidden><b>✓ Done – archive this job?</b><div class="row"><button type="button" class="good" id="dpa">📥 Archive</button><button type="button" id="dpn">Not now</button></div></div></section>`;
-  $('#bar').innerHTML=`<button class="btn dark" id="gen">📄 Make PDF</button>${isArch(j)?'<button class="btn unarch" id="jarch">↩️ Unarchive</button>':'<button class="btn" id="jarch">📥 Archive</button>'}`;
+  $('#bar').innerHTML=`<button class="btn dark" id="gen">📄 Make PDF</button><button class="btn" id="jpdf">Download PDF</button>${isArch(j)?'<button class="btn unarch" id="jarch">↩️ Unarchive</button>':'<button class="btn" id="jarch">📥 Archive</button>'}`;
   $('#gen').onclick=()=>cleanGate(j,f,'make PDF',()=>{location.hash='#pdf/'+encodeURIComponent(id)});
+  $('#jpdf').onclick=()=>downloadJobPdf(j.id);
   const restoreHere=()=>{setArch([id],false);renderJob(id);snack('Unarchived – back in the job list','Undo',()=>{setArch([id],true);if(CURJOB===id&&location.hash.startsWith('#job/'))renderJob(id)})};
   $('#jarch').onclick=()=>{if(isArch(j))restoreHere();else{save(LS.forms,FORMS);archiveJobs([id])}};
   if($('#jrest'))$('#jrest').onclick=restoreHere;

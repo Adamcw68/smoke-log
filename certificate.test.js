@@ -385,3 +385,58 @@ test('the worksheet page circles the chosen answers and splits a long visit',fun
   assert.equal(forced.includes('circle:insectYes'),false);
   assert.match(forced,/circle:smokeYes/);
 });
+
+test('one worksheet and one agent pack download without another agency or a tenant',function(){
+  const fs=require('fs');
+  const yn={comply:'Yes',located:'Yes',button:'Yes',affixed:'Yes',cleaned:'Yes',battery:'Yes'};
+  function alarm(){
+    return {mount:'Ceiling',room:'Hallway',power:['HW'],sensor:['Photo-Electric'],manufacturer:'Brooks',model:'PE',expiry:'08/2031',yn:yn};
+  }
+  const life={id:'life',agent:'Lifestyle Maclean/Yamba',addr:'18 River Street, Maclean NSW 2463',street:'18 River Street',tech:'Adam Westerman',contact:'Jane Tenant',p1:'0400 111 222'};
+  const lifeForm={done:true,doneAt:'2026-08-12T01:00:00.000Z',agent:'Lifestyle Maclean/Yamba',addr:life.addr,date:'2026-08-12',tech:'Adam Westerman',alarms:1,al:[alarm()]};
+  const archived={id:'old',agent:'Lifestyle Maclean/Yamba',addr:'4 Beach Street, Yamba NSW 2464',street:'4 Beach Street',arch:'2026-05-04T01:00:00.000Z',tech:'Adam Westerman',contact:'Pat Sample',p1:'0412 000 111'};
+  const archivedForm={done:true,agent:'Lifestyle',addr:archived.addr,date:'2026-05-04',tech:'Adam Westerman',alarms:1,al:[alarm()]};
+  const other={id:'rw',agent:'Ray White Maclean/Yamba',addr:'9 Church Street, Maclean NSW 2463',street:'9 Church Street',tech:'Adam Westerman'};
+  const otherForm={done:true,agent:'Ray White Maclean/Yamba',addr:other.addr,date:'2026-06-01',tech:'Adam Westerman',alarms:1,al:[alarm()]};
+  const open={id:'open',agent:'Lifestyle Maclean/Yamba',addr:'2 New Street, Yamba NSW 2464',street:'2 New Street'};
+  const jobs=[life,archived,other,open];
+  const forms={life:lifeForm,old:archivedForm,rw:otherForm,open:{agent:'Lifestyle Maclean/Yamba',done:false,date:'2026-12-01',alarms:1,al:[alarm()]}};
+  const one=certs.buildOneWorksheet(life,lifeForm,'12 345 678 901');
+  const text=certs.pdfText(one.bytes);
+  assert.equal(one.name,'CCSA-2026-08-12-18-River-Street.pdf');
+  assert.match(text,/^%PDF-1\.4/);
+  assert.match(text,/\/Count 2/);
+  assert.equal((text.match(/strike:smoke/g)||[]).length,4);
+  assert.equal((text.match(/circle:insectNo/g)||[]).length,4);
+  assert.match(text,/circle:240v/);
+  assert.equal(/\bHW\b/.test(text),false);
+  assert.equal(text.includes('Jane Tenant'),false);
+  assert.equal(text.includes('0400 111 222'),false);
+  const plan=certs.agentPlan(jobs,forms,{agency:'lifestyle',label:'Lifestyle Maclean/Yamba'});
+  assert.deepEqual(plan.worksheets.map(function(item){return item.id}),['old','life']);
+  assert.equal(plan.skipped.some(function(item){return item.id==='rw'&&item.reason==='Different agency'}),true);
+  assert.equal(plan.skipped.some(function(item){return item.id==='open'&&item.reason==='Not finished'}),true);
+  assert.equal(plan.worksheetFile,'CCSA-worksheets-Lifestyle-Maclean-Yamba.pdf');
+  const packed=certs.buildAgentFiles(jobs,forms,{agency:'lifestyle',label:'Lifestyle Maclean/Yamba'});
+  const packedText=certs.pdfText(packed.worksheetBytes);
+  assert.match(packedText,/18 River Street/);
+  assert.match(packedText,/4 Beach Street/);
+  assert.equal(packedText.includes('9 Church Street'),false);
+  assert.equal(packedText.includes('Pat Sample'),false);
+  assert.equal(packedText.includes('0412 000 111'),false);
+  if(packed.certificateBytes){
+    const certText=certs.pdfText(packed.certificateBytes);
+    assert.equal(certText.includes('Jane Tenant'),false);
+    assert.equal(certText.includes('0400 111 222'),false);
+    assert.equal(certText.includes('Inspected by'),false);
+    assert.match(certText,/Valid until/);
+  }
+  const html=fs.readFileSync('index.html','utf8');
+  assert.match(html,/data-pdf=/);
+  assert.match(html,/id="jpdf"/);
+  assert.match(html,/id="agentpdf"/);
+  assert.match(html,/function downloadJobPdf/);
+  assert.match(html,/buildAgentFiles/);
+  const arch=html.slice(html.indexOf('function archiveJobs'),html.indexOf('function restoreJobs'));
+  assert.match(arch,/pushArchivedIds\(ids\)/);
+});

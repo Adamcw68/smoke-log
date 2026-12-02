@@ -566,6 +566,19 @@
     const day=isoDate(date)||'undated';
     return {worksheetFile:'CCSA-worksheets-'+day+'.pdf',certificateFile:'CCSA-certificates-'+day+'.pdf'};
   }
+  function fileSlug(value){
+    const slug=String(value||'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48);
+    return slug||'job';
+  }
+  function oneFileName(job,form){
+    const day=jobDay(job,form)||'undated';
+    const street=fileSlug((job&&job.street)||(form&&form.addr)||(job&&job.addr)||'worksheet');
+    return 'CCSA-'+day+'-'+street+'.pdf';
+  }
+  function agentFileName(label){
+    const slug=fileSlug(label||'agent');
+    return {worksheetFile:'CCSA-worksheets-'+slug+'.pdf',certificateFile:'CCSA-certificates-'+slug+'.pdf'};
+  }
   function expiryLabel(value){
     const s=String(value||'').trim();
     const my=/^(\d{1,2})\/(\d{4})$/.exec(s);
@@ -895,16 +908,19 @@
     });
     return doc.finish();
   }
-  function dayPlan(jobs,forms,options){
+  function printPlan(jobs,forms,options){
     options=options||{};
     forms=forms||{};
-    const date=isoDate(options.date);
-    const names=dayFileName(date);
+    const date=options.date?isoDate(options.date):'';
     const agency=options.agency||'';
     const data=dataApi();
     const rows=(jobs||[]).filter(function(job){
-      return job&&jobDay(job,forms[job.id])===date;
+      if(!job)return false;
+      if(date&&jobDay(job,forms[job.id])!==date)return false;
+      return true;
     }).sort(function(a,b){
+      const da=jobDay(a,forms[a.id])||'',db=jobDay(b,forms[b.id])||'';
+      if(da!==db)return da<db?-1:1;
       const ka=routeKey(a),kb=routeKey(b);
       return ka<kb?-1:ka>kb?1:0;
     });
@@ -924,7 +940,7 @@
         return;
       }
       const sheet=Object.assign({alarms:(job.alarms||1),al:[],agent:job.agent||'',tech:job.tech||'',done:true},form||{},{
-        date:date,
+        date:date||(form&&form.date)||jobDay(job,form)||'',
         addr:(form&&form.addr)||job.addr||job.street||'',
         agent:(form&&form.agent)||job.agent||''
       });
@@ -943,8 +959,6 @@
     return {
       date:date,
       agency:agency,
-      worksheetFile:names.worksheetFile,
-      certificateFile:names.certificateFile,
       worksheetCount:worksheets.length,
       certificateCount:certificates.length,
       worksheets:worksheets,
@@ -953,12 +967,30 @@
       skipped:skipped
     };
   }
-  function buildDayFiles(jobs,forms,options){
-    options=options||{};
-    const plan=dayPlan(jobs,forms,options);
+  function dayPlan(jobs,forms,options){
+    const plan=printPlan(jobs,forms,options);
+    const names=dayFileName(plan.date);
+    plan.worksheetFile=names.worksheetFile;
+    plan.certificateFile=names.certificateFile;
+    return plan;
+  }
+  function agentPlan(jobs,forms,options){
+    options=Object.assign({},options||{});
+    delete options.date;
+    const plan=printPlan(jobs,forms,options);
+    const names=agentFileName(options.label||options.agency||'agent');
+    plan.worksheetFile=names.worksheetFile;
+    plan.certificateFile=names.certificateFile;
+    return plan;
+  }
+  function buildOneWorksheet(job,form,abn){
+    const pages=drawWorksheet(job||{},form||{},abn);
+    return {name:oneFileName(job,form),bytes:pages.length?buildPdf(pages):null};
+  }
+  function packPrinted(plan,abn){
     const pages=[];
     plan.worksheets.forEach(function(item){
-      drawWorksheet(item.job,item.form,options.abn).forEach(function(page){pages.push(page)});
+      drawWorksheet(item.job,item.form,abn).forEach(function(page){pages.push(page)});
     });
     plan.worksheetBytes=pages.length?buildPdf(pages):null;
     const certPages=[];
@@ -968,6 +1000,14 @@
     plan.certificateBytes=certPages.length?buildPdf(certPages):null;
     return plan;
   }
+  function buildDayFiles(jobs,forms,options){
+    options=options||{};
+    return packPrinted(dayPlan(jobs,forms,options),options.abn);
+  }
+  function buildAgentFiles(jobs,forms,options){
+    options=options||{};
+    return packPrinted(agentPlan(jobs,forms,options),options.abn);
+  }
   function pdfText(bytes){
     const list=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes||[]);
     let s='';
@@ -975,5 +1015,5 @@
     return s;
   }
 
-  return {viewModel:viewModel,complianceModel:complianceModel,fileName:fileName,complianceFileName:complianceFileName,calendarDay:calendarDay,jobDay:jobDay,jobFinished:jobFinished,completionPatch:completionPatch,dayFileName:dayFileName,dayPlan:dayPlan,buildDayFiles:buildDayFiles,buildCertificatePdf:buildCertificatePdf,buildCompliancePdf:buildCompliancePdf,buildPdf:buildPdf,pdfText:pdfText};
+  return {viewModel:viewModel,complianceModel:complianceModel,fileName:fileName,complianceFileName:complianceFileName,calendarDay:calendarDay,jobDay:jobDay,jobFinished:jobFinished,completionPatch:completionPatch,dayFileName:dayFileName,dayPlan:dayPlan,buildDayFiles:buildDayFiles,buildOneWorksheet:buildOneWorksheet,agentPlan:agentPlan,buildAgentFiles:buildAgentFiles,buildCertificatePdf:buildCertificatePdf,buildCompliancePdf:buildCompliancePdf,buildPdf:buildPdf,pdfText:pdfText};
 });
