@@ -537,10 +537,19 @@
     if(on){
       next.done=true;
       if(!next.doneAt)next.doneAt=stamp;
-      if(!next.dateSet)next.date=calendarDay(stamp)||next.date||'';
+      if(!next.dateSet){
+        if(!next.dateAuto)next.dateBeforeDone=next.date||'';
+        next.date=calendarDay(stamp)||next.date||'';
+        next.dateAuto=true;
+      }
     }else{
       next.done=false;
       next.doneAt='';
+      if(next.dateAuto&&!next.dateSet){
+        next.date=next.dateBeforeDone||'';
+        next.dateAuto=false;
+        next.dateBeforeDone='';
+      }
     }
     return next;
   }
