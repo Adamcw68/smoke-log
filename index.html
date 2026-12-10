@@ -26,7 +26,8 @@ main{padding:10px 10px 130px;max-width:720px;margin:0 auto}
 .daygate label{display:block;margin:10px 0 4px;font-weight:700}
 .daygate .t{width:100%}
 .dayskip{margin:8px 0 12px;padding-left:18px}
-.dayskip li{margin:2px 0}
+.dayskip li{margin:6px 0}
+.dayskip a{color:#9B1116;font-weight:800}
 .seg{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
 .seg button{flex:1 1 auto;min-height:44px;border:2px solid var(--line);background:#fff;border-radius:20px;font-size:15px;font-weight:700;color:var(--ink);padding:0 12px;white-space:nowrap}
 .seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
@@ -434,7 +435,7 @@ parse_Primary(n.content)}catch(l){}a="/EncryptionInfo";n=Qe.find(e,a);if(!n||!n.
 <script src="calpush.js"></script><script src="alarmedit.js"></script><script src="labelread.js"></script><script src="addressfind.js"></script><script src="sheetfill.js"></script><script src="jobrefresh.js"></script><script src="gsignin.js"></script><script src="calpick.js"></script><script src="pdflib.js"></script><script src="transfer.js"></script><script src="firebase-config.js"></script><script src="livesync.js"></script><script src="visittype.js"></script><script src="portaldata.js"></script><script src="certificate.js"></script><script src="invoice.js"></script><script src="requests.js"></script><script src="portaladmin.js"></script>
 <script>'use strict';
 /* Clarence Coast Smoke Alarms – on-site worksheet app. All job data stays on this device (localStorage + IndexedDB for photos). */
-const APP_VERSION='2.67.0 (20261210)';
+const APP_VERSION='2.68.0 (20261210)';
 /* Live Google Calendar sync. Paste an OAuth *Web* client id below. Leave it empty to keep file import only — the app still runs.
    Google Cloud Console: enable the Calendar API, then create an OAuth client (type Web application).
    Authorized JavaScript origins must include the GitHub Pages origin, https://adamcw68.github.io
@@ -1621,25 +1622,50 @@ function paintDayPdf(){
   if(count)count.textContent=plan.worksheetCount+' worksheet'+(plan.worksheetCount===1?'':'s')+' · '+plan.certificateCount+' compliance certificate'+(plan.certificateCount===1?'':'s')+'.';
   const inn=$('#dayin');
   if(inn)inn.innerHTML=(plan.worksheets||[]).map(item=>`<li>${esc(item.address)}</li>`).join('')||'<li>None</li>';
-  const lines=(plan.skipped||[]).concat(plan.notes||[]);
-  if(skip)skip.innerHTML=lines.map(item=>`<li>${esc(item.address)} — ${esc(item.reason)}</li>`).join('')||'<li>None</li>';
+  const lines=plan.omitted||[];
+  if(skip){
+    skip.innerHTML=lines.length?lines.map(item=>`<li><a href="#job/${encodeURIComponent(item.id)}" data-job="${esc(item.id)}">${esc(item.address)}</a> — ${esc(item.reason)}</li>`).join(''):'<li>None left out.</li>';
+    skip.querySelectorAll('a[data-job]').forEach(a=>a.onclick=e=>{e.preventDefault();openJobFromDay(a.getAttribute('data-job'))});
+  }
   if(ws){ws.disabled=!plan.worksheetCount;ws.textContent=plan.worksheetCount?'Download '+plan.worksheetFile:'Download worksheets PDF'}
   if(cc){cc.disabled=!plan.certificateCount;cc.textContent=plan.certificateCount?'Download '+plan.certificateFile:'Download certificates PDF'}}
+let DAY_PDF=null;
+function openJobFromDay(id){
+  DAY_PDF={date:($('#daydate')&&$('#daydate').value)||todayISO(),agency:($('#dayagency')&&$('#dayagency').value)||''};
+  const g=document.getElementById('daygate');if(g)g.remove();
+  location.hash='#job/'+encodeURIComponent(id);
+}
+function reopenDayPdf(){
+  const saved=DAY_PDF;
+  if(location.hash)location.hash='';
+  else renderList();
+  openDayPdf();
+  if(saved){
+    if($('#daydate'))$('#daydate').value=saved.date||todayISO();
+    if($('#dayagency'))$('#dayagency').value=saved.agency||'';
+    DAY_PDF=saved;
+  }
+  paintDayPdf();
+}
 function openDayPdf(){
   const old=document.getElementById('daygate');if(old)old.remove();
   const agencies=window.CCSAPortalData&&CCSAPortalData.agencies?CCSAPortalData.agencies():[];
   const opts=agencies.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
   const g=document.createElement('div');g.id='daygate';g.className='gate daygate';g.setAttribute('role','dialog');g.setAttribute('aria-modal','true');g.setAttribute('aria-labelledby','daytitle');
-  g.innerHTML=`<div class="gbox"><h2 id="daytitle">Day PDF</h2><p>Two files for the finished jobs on a day, in route order. The day is the Australia/Sydney date. Worksheets are one PDF. Compliance certificates for passing jobs are a separate PDF. Each job starts on a new page. Service reports are not included.</p><label for="daydate">Date</label><input class="t" id="daydate" type="date" value="${todayISO()}"><label for="dayagency">Agency</label><select class="t" id="dayagency"><option value="">All agencies</option>${opts}<option value="private">Private Owner</option></select><p id="daycount"></p><p class="note">In this PDF</p><ul class="dayskip" id="dayin"></ul><p class="note">Not in this PDF</p><ul class="dayskip" id="dayskip"></ul><p class="note" id="dayhint">Job done on another date? Check its worksheet date.</p><div class="stack"><button type="button" class="btn pri" id="dayws">Download worksheets PDF</button><button type="button" class="btn pri" id="daycc">Download certificates PDF</button><button type="button" class="btn" id="dayclose">Close</button></div></div>`;
+  g.innerHTML=`<div class="gbox"><h2 id="daytitle">Day PDF</h2><p>Two files for the finished jobs on a day, in route order. The day is the Australia/Sydney date. Worksheets are one PDF. Compliance certificates for passing jobs are a separate PDF. Each job starts on a new page. Service reports are not included.</p><label for="daydate">Date</label><input class="t" id="daydate" type="date" value="${todayISO()}"><label for="dayagency">Agency</label><select class="t" id="dayagency"><option value="">All agencies</option>${opts}<option value="private">Private Owner</option></select><p id="daycount"></p><p class="note">In this PDF</p><ul class="dayskip" id="dayin"></ul><p class="note">Not included</p><ul class="dayskip" id="dayskip"></ul><p class="note" id="dayhint">Open a job to change it, then regenerate this day.</p><div class="stack"><button type="button" class="btn pri" id="dayws">Download worksheets PDF</button><button type="button" class="btn pri" id="daycc">Download certificates PDF</button><button type="button" class="btn" id="dayregen">Regenerate</button><button type="button" class="btn" id="dayclose">Close</button></div></div>`;
   document.body.appendChild(g);
   ['daydate','dayagency'].forEach(id=>{const el=$('#'+id);if(el)el.oninput=el.onchange=paintDayPdf});
-  $('#dayclose').onclick=()=>g.remove();
-  g.onclick=e=>{if(e.target===g)g.remove()};
+  $('#dayclose').onclick=()=>{DAY_PDF=null;g.remove()};
+  g.onclick=e=>{if(e.target===g){DAY_PDF=null;g.remove()}};
   function download(kind){
     const plan=CCSACertificate.buildDayFiles(JOBS,FORMS,dayPdfOptions());
-    saveDayFile(kind==='worksheets'?plan.worksheetBytes:plan.certificateBytes,kind==='worksheets'?plan.worksheetFile:plan.certificateFile)}
+    saveDayFile(kind==='worksheets'?plan.worksheetBytes:plan.certificateBytes,kind==='worksheets'?plan.worksheetFile:plan.certificateFile);
+    paintDayPdf();
+    const hint=$('#dayhint');if(hint)hint.textContent='PDF downloaded. Open a job below to change it, then regenerate.';
+  }
   $('#dayws').onclick=()=>download('worksheets');
   $('#daycc').onclick=()=>download('certificates');
+  $('#dayregen').onclick=()=>{paintDayPdf();const hint=$('#dayhint');if(hint)hint.textContent='List updated from the worksheets on this phone.';};
   paintDayPdf()}
 function downloadJobPdf(id){
   const j=JOBS.find(x=>x.id===id);
@@ -1941,9 +1967,10 @@ function renderCompliance(id){
 function renderJob(id){
   const j=JOBS.find(x=>x.id===id);if(!j){location.hash='';return}
   const f=formFor(j);ARCH_VIEW=isArch(j);touch(id);
-  paintHead(j);$('#hbtn').textContent='‹ Jobs';$('#hbtn').className='back';$('#hbtn').onclick=()=>{location.hash=''};
+  paintHead(j);$('#hbtn').textContent=DAY_PDF?'‹ Day PDF':'‹ Jobs';$('#hbtn').className='back';$('#hbtn').onclick=()=>{if(DAY_PDF)reopenDayPdf();else location.hash=''};
   const tel=[j.p1,j.p2].filter(Boolean);
   $('main').innerHTML=`
+  ${DAY_PDF?`<div class="cwarn" id="dayreturn"><span>Day PDF ${esc(fmtDMY(DAY_PDF.date)||'')}. Change this worksheet, then regenerate.</span><button type="button" class="btn" id="dayback">Regenerate Day PDF</button></div>`:''}
   ${isArch(j)?`<div class="archban"><span>📥 Archived ${hhmm(j.arch)} – hidden from the job list</span><button type="button" class="unarch big" id="jrest">↩️ Unarchive</button></div>${archivedPhotoGallery(f)}`:''}
   <div class="joblead" id="joblead">${jobAddressInner(j)}</div>
   <section class="f"><h2>Job</h2>
@@ -1989,6 +2016,7 @@ function renderJob(id){
   const restoreHere=()=>{setArch([id],false);renderJob(id);snack('Unarchived – back in the job list','Undo',()=>{setArch([id],true);if(CURJOB===id&&location.hash.startsWith('#job/'))renderJob(id)})};
   $('#jarch').onclick=()=>{if(isArch(j))restoreHere();else{save(LS.forms,FORMS);archiveJobs([id])}};
   if($('#jrest'))$('#jrest').onclick=restoreHere;
+  if($('#dayback'))$('#dayback').onclick=reopenDayPdf;
   if($('#offvisit'))$('#offvisit').onclick=()=>addOffAnnualVisit(id);
   if($('#jcal'))$('#jcal').onclick=()=>updateJobFromCalendar(id);
   if($('#jlib'))$('#jlib').onclick=()=>{location.hash='#library/'+encodeURIComponent(window.CCSAPdf?CCSAPdf.serviceDay(j,f):'')};

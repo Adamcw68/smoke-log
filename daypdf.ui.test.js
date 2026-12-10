@@ -59,7 +59,8 @@ test('finished jobs on the Sydney day are listed on the Day PDF screen',{timeout
       count:document.querySelector('#daycount').textContent,
       included:document.querySelector('#dayin').innerText,
       skipped:document.querySelector('#dayskip').innerText,
-      hint:document.querySelector('#dayhint').textContent
+      hint:document.querySelector('#dayhint').textContent,
+      link:document.querySelector('#dayskip a').getAttribute('href')
     };
   });
   assert.match(shown.count,/4 worksheets/);
@@ -68,6 +69,19 @@ test('finished jobs on the Sydney day are listed on the Day PDF screen',{timeout
   assert.match(shown.included,/7 Early St/);
   assert.match(shown.included,/4 Early Visit St/);
   assert.match(shown.skipped,/8 Unfinished St, Yamba NSW 2464 — Not finished/);
-  assert.match(shown.hint,/Check its worksheet date/);
+  assert.match(shown.hint,/regenerate/);
+  assert.equal(shown.link,'#job/open');
+  await page.evaluate(()=>document.querySelector('#dayskip a').click());
+  await page.waitForFunction(()=>document.querySelector('#dayreturn')&&location.hash==='#job/open');
+  const back=await page.$eval('#dayreturn',el=>el.innerText);
+  assert.match(back,/Regenerate Day PDF/);
+  assert.equal(back.includes('0400'),false);
+  await page.click('#dayback');
+  await page.waitForFunction(()=>document.querySelector('#daygate')&&document.querySelector('#daydate').value==='2026-11-23');
+  const again=await page.$eval('#dayskip',el=>el.innerText);
+  assert.match(again,/Not finished/);
+  await page.click('#dayregen');
+  const hinted=await page.$eval('#dayhint',el=>el.textContent);
+  assert.match(hinted,/List updated/);
   await page.screenshot({path:path.join(ART,'day_pdf_phone.png')});
 });

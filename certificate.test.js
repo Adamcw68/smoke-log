@@ -206,6 +206,17 @@ test('a day export is a worksheets PDF and a separate certificates PDF',function
   assert.equal(sheets.includes('0400 111 222'),false);
   assert.equal(sheets.includes('2 Other Day Street'),false);
   assert.equal(sheets.includes('8 Unfinished Street'),false);
+  const typedJob={id:'typed',agent:'Ray White Maclean/Yamba',addr:'5 Typed Street, Yamba NSW 2464',svc:'2026-08-12T12:00:00',order:6,row:6,contact:'Jane Tenant',p1:'0400 999 888'};
+  const withTyped=jobs.concat([typedJob]);
+  const typedForms=Object.assign({},forms,{typed:{done:true,dateSet:true,date:'2026-12-10',doneAt:'2026-08-12T02:00:00.000Z',agent:'Ray White Maclean/Yamba',addr:typedJob.addr,tech:'Adam Westerman',alarms:1,al:[alarm()]}});
+  const left=certs.dayPlan(withTyped,typedForms,{date:'2026-08-12',agency:''});
+  assert.deepEqual(left.omitted.map(function(item){return item.id+':'+item.reason}),['open:Not finished','typed:Worksheet date 10/12/2026','fail:No compliance certificate']);
+  assert.equal(left.omitted.some(function(item){return item.id==='early'||item.id==='other'}),false);
+  assert.equal(left.omitted.map(function(item){return item.address}).join(' ').includes('Jane Tenant'),false);
+  assert.equal(left.omitted.map(function(item){return item.address}).join(' ').includes('0400'),false);
+  assert.equal(left.omitted.find(function(item){return item.id==='typed'}).address,'5 Typed Street, Yamba NSW 2464');
+  const only=certs.dayPlan([jobs[1]],{early:forms.early},{date:'2026-08-12',agency:''});
+  assert.deepEqual(only.omitted,[]);
   assert.match(certText,/\/Count 3/);
   assert.match(certText,/COMPLIANCE CERTIFICATE/);
   assert.equal(certText.includes('SERVICE REPORT'),false);
@@ -222,6 +233,9 @@ test('a day export is a worksheets PDF and a separate certificates PDF',function
   assert.match(html,/id="dayopen">Day PDF/);
   assert.match(html,/id="dayws">Download worksheets PDF/);
   assert.match(html,/id="daycc">Download certificates PDF/);
+  assert.match(html,/id="dayregen">Regenerate/);
+  assert.match(html,/data-job=/);
+  assert.match(html,/None left out/);
   assert.match(html,/CCSACertificate\.buildDayFiles/);
   assert.equal(html.includes('dayWorksheetPhotos'),false);
   assert.equal(html.includes('Service reports only'),false);

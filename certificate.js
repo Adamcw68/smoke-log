@@ -977,11 +977,57 @@
       skipped:skipped
     };
   }
+  function publicAddress(job,form){
+    const candidates=[form&&form.addr,job&&job.addr,job&&job.street];
+    for(let i=0;i<candidates.length;i++){
+      const clean=safeLine(candidates[i]);
+      if(clean)return clean;
+    }
+    return 'Untitled job';
+  }
+  /* Jobs booked that day, finished that day, or printed that day, which are missing from a file. */
+  function dayOmissions(jobs,forms,plan){
+    plan=plan||{};
+    const date=plan.date||'';
+    if(!date)return [];
+    const inSheet={};
+    const inCert={};
+    (plan.worksheets||[]).forEach(function(item){if(item&&item.id)inSheet[item.id]=true});
+    (plan.certificates||[]).forEach(function(item){if(item&&item.id)inCert[item.id]=true});
+    const out=[];
+    (jobs||[]).forEach(function(job){
+      if(!job)return;
+      const form=(forms||{})[job.id]||null;
+      const printed=jobDay(job,form);
+      const related=calendarDay(job.svc)===date||calendarDay(form&&form.doneAt)===date||printed===date;
+      if(!related)return;
+      const id=String(job.id||'');
+      if(inSheet[id]&&inCert[id])return;
+      let reason='';
+      if(inSheet[id])reason='No compliance certificate';
+      else if(!jobFinished(job,form))reason='Not finished';
+      else if(plan.agency&&!agencyMatch(job,form,plan.agency))reason='Different agency';
+      else if(printed&&printed!==date)reason='Worksheet date '+dmy(printed);
+      else{
+        const skipped=(plan.skipped||[]).filter(function(item){return item&&item.id===id})[0];
+        reason=skipped&&skipped.reason?skipped.reason:'Not in this PDF';
+      }
+      out.push({id:id,address:publicAddress(job,form),reason:reason});
+    });
+    out.sort(function(a,b){
+      const ja=(jobs||[]).filter(function(job){return job&&String(job.id)===a.id})[0];
+      const jb=(jobs||[]).filter(function(job){return job&&String(job.id)===b.id})[0];
+      const ka=routeKey(ja),kb=routeKey(jb);
+      return ka<kb?-1:ka>kb?1:0;
+    });
+    return out;
+  }
   function dayPlan(jobs,forms,options){
     const plan=printPlan(jobs,forms,options);
     const names=dayFileName(plan.date);
     plan.worksheetFile=names.worksheetFile;
     plan.certificateFile=names.certificateFile;
+    plan.omitted=dayOmissions(jobs,forms,plan);
     return plan;
   }
   function agentPlan(jobs,forms,options){
