@@ -434,7 +434,7 @@ parse_Primary(n.content)}catch(l){}a="/EncryptionInfo";n=Qe.find(e,a);if(!n||!n.
 <script src="calpush.js"></script><script src="alarmedit.js"></script><script src="labelread.js"></script><script src="addressfind.js"></script><script src="sheetfill.js"></script><script src="jobrefresh.js"></script><script src="gsignin.js"></script><script src="calpick.js"></script><script src="pdflib.js"></script><script src="transfer.js"></script><script src="firebase-config.js"></script><script src="livesync.js"></script><script src="visittype.js"></script><script src="portaldata.js"></script><script src="certificate.js"></script><script src="invoice.js"></script><script src="requests.js"></script><script src="portaladmin.js"></script>
 <script>'use strict';
 /* Clarence Coast Smoke Alarms – on-site worksheet app. All job data stays on this device (localStorage + IndexedDB for photos). */
-const APP_VERSION='2.65.0 (20261202)';
+const APP_VERSION='2.66.1 (20261210)';
 /* Live Google Calendar sync. Paste an OAuth *Web* client id below. Leave it empty to keep file import only — the app still runs.
    Google Cloud Console: enable the Calendar API, then create an OAuth client (type Web application).
    Authorized JavaScript origins must include the GitHub Pages origin, https://adamcw68.github.io
@@ -1529,11 +1529,12 @@ function ocrApply(j,f,i,k){const st=OCR.res.get(j.id+'|'+i),inp=document.getElem
 const isArch=j=>!!(j&&j.arch), isDone=j=>!!(FORMS[j.id]&&FORMS[j.id].done);
 const onList=()=>!location.hash||location.hash==='#';
 function hhmm(iso){const d=new Date(iso);return pad2(d.getHours())+':'+pad2(d.getMinutes())}
+function paintSvcDate(iso){const n=$('#svcdate');if(n)n.textContent=fmtDMY(iso)||'DD/MM/YYYY'}
 function applyDone(f,on,when){
   if(!f)return;
   if(window.CCSACertificate&&CCSACertificate.completionPatch){
     const next=CCSACertificate.completionPatch(f,on,when);
-    f.done=next.done;f.doneAt=next.doneAt||'';if(next.date)f.date=next.date;
+    f.done=next.done;f.doneAt=next.doneAt||'';f.date=next.date||'';f.dateSet=!!next.dateSet;f.dateAuto=!!next.dateAuto;f.dateBeforeDone=next.dateBeforeDone||'';
     return}
   f.done=!!on;if(!f.done)f.doneAt='';
 }
@@ -1954,7 +1955,7 @@ function renderJob(id){
    <label class="l">Tenancy</label><div class="chips" data-tenancy="1" role="group" aria-label="Tenancy">${['Permanent','Holiday'].map(o=>`<button type="button" data-v="${o}" class="${(f.tenancy||'')===o?'on':''}">${o}</button>`).join('')}</div><p class="note" id="tenancy-note">Holiday or permanent let. This is separate from house, unit, or other building type.</p>
    <label class="l">Property address</label>${inp('addr',f.addr)}
    <label class="l">Technician's name</label>${techCtl(f)}
-   <div><label class="l">Date of service</label>${inp('date',f.date,'','date')}</div>
+   <div><label class="l">Date of service</label>${inp('date',f.date,'','date','lang="en-AU"')}<p class="note" id="svcdate">${esc(fmtDMY(f.date)||'DD/MM/YYYY')}</p></div>
    <div id="visitbox">${visitBoxHTML(f)}</div>
    <button type="button" class="btn" id="offvisit">Add off-annual visit</button>
    <p class="note">Adds a new worksheet for this property and prefills the last alarms. This worksheet is not changed.</p>
@@ -2009,14 +2010,14 @@ function setPath(f,path,v){const p=path.split('.');let o=f;for(let k=0;k<p.lengt
 function getPath(f,path){return path.split('.').reduce((o,k)=>o==null?o:o[k],f)}
 function bindForm(j,f){
   const m=$('main');
-  m.oninput=e=>{const t=e.target;if(t.dataset.path==='done'&&t.checked&&!f.done&&missingClean(f).length){t.checked=false;cleanGate(j,f,'mark done',()=>{applyDone(f,true);t.checked=true;const dateEl=m.querySelector('[data-path="date"]');if(dateEl)dateEl.value=f.date||'';touch(j.id);save(LS.forms,FORMS);portalNudge();noteMarkedDone(j);const pr=$('#donepr');if(pr&&!isArch(j)){pr.hidden=false;pr.scrollIntoView({block:'nearest'})}});return}
+  m.oninput=e=>{const t=e.target;if(t.dataset.path==='done'&&t.checked&&!f.done&&missingClean(f).length){t.checked=false;cleanGate(j,f,'mark done',()=>{applyDone(f,true);t.checked=true;const dateEl=m.querySelector('[data-path="date"]');if(dateEl)dateEl.value=f.date||'';paintSvcDate(f.date);touch(j.id);save(LS.forms,FORMS);portalNudge();noteMarkedDone(j);const pr=$('#donepr');if(pr&&!isArch(j)){pr.hidden=false;pr.scrollIntoView({block:'nearest'})}});return}
     if(t.dataset.tother){techSet(f,'other',t.value);const tp=$('#tprint b');if(tp)tp.textContent=f.tech;m.querySelectorAll('[data-tpick]').forEach(b=>b.classList.toggle('on',b.dataset.tpick===f.techOther));touch(j.id);return}if(!t.dataset.path)return;let v=t.type==='checkbox'?t.checked:t.value;if(t.dataset.path==='asPhotos'){f.asPhotosSet=true;syncAsPhotos(f)}
     if(/expiry$/.test(t.dataset.path)){v=window.LabelRead?LabelRead.formatExpiryTyping(v,(e.inputType||'').startsWith('delete')):v.replace(/[^\d\/]/g,'');t.value=v}
     if(/\.db$/.test(t.dataset.path)&&window.SheetFill){const prev=getPath(f,t.dataset.path)||'';const typed=String(t.value);const partial=/^\d+\.$/.test(typed);
       if(partial){v=typed}
       else{const fin=SheetFill.soundFinal(typed);if(!fin.ok){t.value=prev;toast(fin.message);return}v=fin.value;t.value=v}}
-    if(t.dataset.path==='date')f.dateSet=true;
-    if(t.dataset.path==='done'){applyDone(f,!!t.checked);const dateEl=m.querySelector('[data-path="date"]');if(dateEl)dateEl.value=f.date||'';touch(j.id);return}
+    if(t.dataset.path==='date'){f.dateSet=true;f.dateAuto=false;paintSvcDate(t.value)}
+    if(t.dataset.path==='done'){applyDone(f,!!t.checked);const dateEl=m.querySelector('[data-path="date"]');if(dateEl)dateEl.value=f.date||'';paintSvcDate(f.date);touch(j.id);return}
     setPath(f,t.dataset.path,v);touch(j.id)};
   m.onchange=e=>{const t=e.target;if(t.dataset.path==='done'&&t.checked!==!!f.done)return;if(t.dataset.tother){addRecent(f.techOther);save(LS.forms,FORMS);return}
     if(t.dataset.path==='agent'&&window.SheetFill){const ag=SheetFill.agencyFields(t.value);t.value=ag.agent;setPath(f,'agent',ag.agent);f.agentSet=true;j.agent=ag.agent;if(ag.tenancy){f.tenancy=ag.tenancy;f.tenancySet=true;j.section=ag.tenancy;const box=m.querySelector('[data-tenancy]');if(box)box.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===ag.tenancy))}save(LS.jobs,JOBS);touch(j.id)}

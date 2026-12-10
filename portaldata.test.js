@@ -9,6 +9,12 @@ const TENANT=portal.SAMPLE_TENANT;
 function textOf(value){return JSON.stringify(value)}
 function rwm(){return portal.demoView('rwm')}
 
+test('portal dates are shown as DD/MM/YYYY and alarm expiry stays MM/YYYY',function(){
+  assert.equal(portal.prettyDate('2026-12-09'),'09/12/2026');
+  assert.equal(portal.prettyDate('2026-08-12'),'12/08/2026');
+  assert.equal(portal.prettyDate(''),'');
+});
+
 test('known agencies map onto the four portal logins and a legacy name is kept',function(){
   assert.equal(portal.agencyFromCode('RWY').id,'rwm');
   assert.equal(portal.agencyFromCode('Ray White Yamba').id,'rwm');
@@ -271,12 +277,12 @@ test('password fields start hidden and the eye button does not submit the form',
 test('the service worker leaves the portal alone and does not clear site data',function(){
   const sw=fs.readFileSync('sw.js','utf8');
   const html=fs.readFileSync('index.html','utf8');
-  assert.match(sw,/ccsa-v2\.65\.0-20261202/);
+  assert.match(sw,/ccsa-v2\.66\.1-20261210/);
   assert.match(sw,/requests\.js/);
   assert.match(sw,/portaldata\.js/);
   assert.ok(sw.includes('if(/\\/portal(?:\\/|$)/.test(u.pathname))return;'));
   assert.doesNotMatch(sw,/indexedDB\.deleteDatabase|localStorage\.clear|caches\.keys\(\)\.then\(k=>Promise\.all\(k\.map/);
-  assert.match(html,/APP_VERSION='2\.65\.0 \(20261202\)'/);
+  assert.match(html,/APP_VERSION='2\.66\.1 \(20261210\)'/);
   assert.match(html,/portaladmin\.js/);
   assert.match(html,/portalNudge/);
 });

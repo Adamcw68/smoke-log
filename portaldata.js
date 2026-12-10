@@ -148,8 +148,7 @@
   function prettyDate(v){
     const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd(v));
     if(!m)return '';
-    const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    return (+m[3])+' '+months[+m[2]-1]+' '+m[1];
+    return m[3]+'/'+m[2]+'/'+m[1];
   }
   function prettyTime(v){
     const m=/^(\d{2}):(\d{2})$/.exec(clean(v));

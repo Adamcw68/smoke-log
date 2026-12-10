@@ -7,7 +7,7 @@
   if(root)root.CCSAPdf=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   const DEFAULT_TECH='Adam Westerman';
-  const HELP='Saved PDFs stay on this phone after you tap Make PDF. The day is the date of service on the worksheet, or the appointment day in Sydney time when there is no worksheet. Share day opens the share sheet: you choose who receives the files and tap Send. This app does not email or upload them. What you send is the worksheet pages only: no photo pages and no summary page. Photos stay on this phone. A job is left out when its PDF was never saved, the worksheet changed after saving, or cleaning is not recorded.';
+  const HELP='Saved PDFs stay on this phone after you tap Make PDF. A finished job is grouped on the Sydney day it was marked done. Otherwise the day is the date of service on the worksheet, or the appointment day in Sydney time when there is no worksheet. Share day opens the share sheet: you choose who receives the files and tap Send. This app does not email or upload them. What you send is the worksheet pages only: no photo pages and no summary page. Photos stay on this phone. A job is left out when its PDF was never saved, the worksheet changed after saving, or cleaning is not recorded.';
   function pad2(n){return String(n).padStart(2,'0')}
   function clean(v){return v==null?'':String(v).replace(/\s+/g,' ').trim()}
   function plain(s){return String(s??'').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/[^\x20-\x7E]/g,'?')}
@@ -122,8 +122,15 @@
     }
     return out;
   }
-  /* Worksheet date wins. Otherwise the appointment's Sydney day. Never invents a form. */
+  function jobFinished(job,form){
+    return !!((form&&form.done)||(job&&job.arch));
+  }
+  /* A finished job uses the Sydney day it was ticked done. Otherwise the worksheet date, then the appointment. Never invents a form. */
   function serviceDay(job,form){
+    if(jobFinished(job,form)){
+      const done=form&&form.doneAt?sydneyDay(form.doneAt):'';
+      if(done)return done;
+    }
     const d=form&&form.date?String(form.date).slice(0,10):'';
     if(isYMD(d))return d;
     if(job&&job.svc)return sydneyDay(job.svc);
