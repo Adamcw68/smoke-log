@@ -266,7 +266,42 @@
     });
     const dropJobs=(local.jobs||[]).filter(function(j){return j&&j.id&&killed(tombs,'job',j.id,jobTime(j,local.forms))}).map(function(j){return j.id});
     const dropPhotos=(local.photos||[]).filter(function(p){return p&&p.id&&killed(tombs,'photo',p.id,timeOf(p.ts))}).map(function(p){return p.id});
-    return {jobs:merged.jobs,forms:merged.forms,pullPhotos:pullPhotos,pushJobs:pushJobs,pushPhotos:pushPhotos,dropJobs:dropJobs,dropPhotos:dropPhotos,tombstones:Array.from(tombs.values())};
+    const report=merged.report||{};
+    return {jobs:merged.jobs,forms:merged.forms,pullPhotos:pullPhotos,pushJobs:pushJobs,pushPhotos:pushPhotos,dropJobs:dropJobs,dropPhotos:dropPhotos,tombstones:Array.from(tombs.values()),blocked:!!report.blocked,warning:report.warning||''};
+  }
+  /* Flush only after this account's first pull has been applied and the jobs listener has a current snapshot. */
+  function flushAllowed(pulledUid,listenerUid,uid){
+    return !!(uid&&pulledUid===uid&&listenerUid===uid);
+  }
+  function formStable(form){
+    return JSON.stringify(stable(form||null));
+  }
+  /* A full replace is refused when the local form is less complete than the remote one.
+     A job-only change writes the job and leaves the remote form alone. */
+  function planJobWrite(localJob,localForm,remoteData){
+    const remoteForm=remoteData&&remoteData.form||null;
+    const sameForm=!!remoteData&&formStable(localForm)===formStable(remoteForm);
+    const xfer=transfer();
+    let includeForm=!sameForm;
+    let downgrade=false;
+    let flip=false;
+    if(remoteForm&&xfer.stickyDone(remoteForm)&&localForm&&localForm.done===false&&!xfer.stickyDone(localForm)){
+      flip=true;
+      if(!xfer.explicitUntick(localForm,remoteForm)){
+        includeForm=false;
+        downgrade=true;
+      }
+    }
+    if(sameForm)includeForm=false;
+    return {includeForm:includeForm,jobOnly:!includeForm,downgrade:downgrade,flip:flip,job:localJob,form:includeForm?localForm:null};
+  }
+  function buildJobWrite(localJob,localForm,remoteData,audit){
+    const plan=planJobWrite(localJob,localForm,remoteData);
+    audit=audit||{};
+    const updated=audit.updated||new Date().toISOString();
+    const body={id:String(localJob&&localJob.id||''),job:localJob,updated:updated,deleted:false,deviceId:audit.deviceId||'',appVersion:audit.appVersion||'',writtenAt:audit.writtenAt==null?null:audit.writtenAt};
+    if(plan.includeForm)body.form=localForm;
+    return {body:body,plan:plan,merge:true};
   }
   function queueOp(box,op){
     const next=(box||[]).filter(function(x){return !(x&&x.op===op.op&&x.id===op.id&&x.kind===op.kind)});
@@ -345,6 +380,7 @@
 
   const state={configured:false,user:null,phase:'signed-out',lastSync:'',unsyncedPhotos:0,error:'',help:null};
   let hooks=null,booted=false,applying=false,armed=false,db=null,auth=null,fb=null;
+  let pulledUid='',listenerUid='',guardWarning='';
   let unsubs=[],flushTimer=null,applyTimer=null,unsynced=new Set();
   const jobSnap=new Map();
   const acked=new Map();
@@ -460,6 +496,11 @@
     try{
       const local=await collect();
       const result=reconcile(local,remote);
+      if(result.blocked){
+        guardWarning=result.warning||guardWarning;
+        state.error=guardWarning;
+        if(hooks.guardSnapshot){try{await hooks.guardSnapshot(local)}catch(e){}}
+      }
       await hooks.applyResult(result);
       (result.jobs||[]).forEach(function(j){
         if(!j||!j.id)return;
@@ -470,8 +511,8 @@
       (result.pushPhotos||[]).forEach(function(id){enqueue({op:'photo',id:id})});
       arm();
       if(navigator.onLine)await flush();
-      else if(state.phase!=='paused'){state.phase='offline';state.error=''}
-      if(state.phase!=='offline'&&state.phase!=='paused'){state.phase='synced';state.lastSync=new Date().toISOString();state.error='';const m=meta();m.lastSync=state.lastSync;m.mergedUid=state.user.uid;writeStore(META_KEY,m)}
+      else if(state.phase!=='paused'){state.phase='offline';if(!result.blocked)state.error=''}
+      if(state.phase!=='offline'&&state.phase!=='paused'){state.phase='synced';state.lastSync=new Date().toISOString();state.error=result.blocked?(result.warning||guardWarning):'';const m=meta();m.lastSync=state.lastSync;m.mergedUid=state.user.uid;writeStore(META_KEY,m)}
       state.unsyncedPhotos=unsynced.size;
     }catch(e){
       if(state.phase!=='paused'){
@@ -498,6 +539,22 @@
     if(b64.length+1024>=MAX_DOC){unsynced.add(id);return}
     await fb.setDoc(photoRef(id),plain({id:rec.id,job:rec.job||'',slot:rec.slot||'',type:rec.type||'image/jpeg',w:rec.w||0,h:rec.h||0,ts:rec.ts||new Date().toISOString(),b64:b64}));
   }
+  function deviceId(){
+    const key='ccsa.device.id';
+    if(!hooks||!hooks.storage)return 'dev-local';
+    let id='';
+    try{id=hooks.storage.getItem(key)||''}catch(e){}
+    if(!id){
+      id='dev-'+Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+      try{hooks.storage.setItem(key,id)}catch(e){}
+    }
+    return id;
+  }
+  function appVersion(){
+    if(hooks&&hooks.appVersion)return String(hooks.appVersion);
+    const g=typeof globalThis!=='undefined'?globalThis:root;
+    return g&&g.APP_VERSION?String(g.APP_VERSION):'';
+  }
   function jobPayload(id){
     const jobs=hooks.getJobs()||[];
     const job=jobs.find(function(j){return j&&String(j.id)===String(id)});
@@ -506,27 +563,80 @@
     const updated=new Date(Math.max(timeOf(job.updated),timeOf(form&&form.updated))||Date.now()).toISOString();
     const copy=Object.assign({},job);
     if(!copy.updated)copy.updated=updated;
-    return {data:plain({id:String(job.id),job:copy,form:form,updated:updated,deleted:false}),sig:contentSig(job,form)};
+    return {job:copy,form:form,updated:updated,sig:contentSig(job,form)};
+  }
+  function snapExists(snap){
+    if(!snap)return false;
+    return typeof snap.exists==='function'?!!snap.exists():!!snap.exists;
+  }
+  function snapData(snap){
+    if(!snap)return null;
+    const data=typeof snap.data==='function'?snap.data():snap.data;
+    return data||null;
+  }
+  async function readRemoteJob(id){
+    if(!fb||!fb.getDoc)return null;
+    const snap=await fb.getDoc(jobRef(id));
+    if(!snapExists(snap))return null;
+    return snapData(snap);
+  }
+  function auditedBody(job,form,updated,includeForm){
+    const body=plain({id:String(job.id),job:job,updated:updated,deleted:false,deviceId:deviceId(),appVersion:appVersion()});
+    if(includeForm)body.form=plain(form);
+    body.writtenAt=fb&&fb.serverTimestamp?fb.serverTimestamp():new Date().toISOString();
+    return body;
+  }
+  async function writeJobDoc(id,job,form,updated,includeForm){
+    const ref=jobRef(id);
+    function decided(remote){
+      const plan=planJobWrite(job,form,remote);
+      if(!includeForm)plan.includeForm=false;
+      return plan.includeForm;
+    }
+    if(fb.runTransaction){
+      await fb.runTransaction(db,function(tx){
+        return Promise.resolve(tx.get(ref)).then(function(snap){
+          const remote=snapExists(snap)?snapData(snap):null;
+          const body=auditedBody(job,form,updated,decided(remote));
+          tx.set(ref,body,{merge:true});
+        });
+      });
+      return;
+    }
+    const remote=await readRemoteJob(id);
+    const body=auditedBody(job,form,updated,decided(remote));
+    if(fb.setDoc)await fb.setDoc(ref,body,{merge:true});
+    else{
+      const batch=fb.writeBatch(db);
+      batch.set(ref,body,{merge:true});
+      await batch.commit();
+    }
   }
   async function commitJobOps(items){
-    const CHUNK=400;
-    for(let i=0;i<items.length;i+=CHUNK){
-      const chunk=items.slice(i,i+CHUNK);
-      const batch=fb.writeBatch(db);
-      const ready=[];
-      chunk.forEach(function(item){
-        const built=jobPayload(item.op.id);
-        if(!built||!built.data)return;
-        batch.set(jobRef(item.op.id),built.data);
-        ready.push({id:item.op.id,sig:built.sig});
-      });
-      if(!ready.length)continue;
-      await batch.commit();
-      ready.forEach(function(item){acked.set(String(item.id),item.sig)});
+    const ready=[];
+    for(let i=0;i<items.length;i++){
+      const built=jobPayload(items[i].op.id);
+      if(!built)continue;
+      const remote=await readRemoteJob(items[i].op.id);
+      const plan=planJobWrite(built.job,built.form,remote);
+      ready.push({item:items[i],built:built,plan:plan});
+    }
+    const flips=ready.filter(function(row){return row.plan.flip});
+    if(flips.length>=3){
+      guardWarning='Sync stopped a batch that would mark '+flips.length+' completed jobs as not done. A copy was kept on this phone.';
+      state.error=guardWarning;
+      if(hooks.guardSnapshot){try{await hooks.guardSnapshot(await collect())}catch(e){}}
+      flips.forEach(function(row){row.plan.includeForm=false;row.plan.downgrade=true;row.plan.jobOnly=true});
+    }
+    for(let i=0;i<ready.length;i++){
+      const row=ready[i];
+      await writeJobDoc(row.item.op.id,row.built.job,row.built.form,row.built.updated,row.plan.includeForm);
+      acked.set(String(row.item.op.id),row.built.sig);
     }
   }
   async function flush(){
     if(!state.user||!db)return;
+    if(!flushAllowed(pulledUid,listenerUid,state.user.uid))return;
     if(quotaHeld()){state.phase='paused';state.error=quotaMessage();paint();return}
     if(typeof navigator!=='undefined'&&navigator.onLine===false){state.phase='offline';paint();return}
     const drained=drainOps(outbox(),true);
@@ -566,7 +676,7 @@
     state.unsyncedPhotos=unsynced.size;
     if(quotaHeld()){state.phase='paused';state.error=quotaMessage()}
     else if(failed.length){state.phase='offline';state.error='Some changes are still only on this device. They will sync when the connection is back.'}
-    else{state.phase='synced';state.error='';state.lastSync=new Date().toISOString();const m=meta();m.lastSync=state.lastSync;writeStore(META_KEY,m)}
+    else{state.phase='synced';state.error=guardWarning||'';guardWarning='';state.lastSync=new Date().toISOString();const m=meta();m.lastSync=state.lastSync;writeStore(META_KEY,m)}
     paint();
   }
   function scheduleFlush(){
@@ -582,11 +692,12 @@
     snapshotPhotos(photoSnap);
     snapshotTombs(tombSnap);
     await applyRemote();
+    if(state.user)pulledUid=state.user.uid;
   }
   function listen(){
     unsubs.forEach(function(fn){try{fn()}catch(e){}});
     unsubs=[
-      fb.onSnapshot(col('jobs'),function(snap){snapshotJobs(snap);scheduleApply()},function(){state.phase='offline';paint()}),
+      fb.onSnapshot(col('jobs'),function(snap){snapshotJobs(snap);const fromCache=snap&&snap.metadata&&snap.metadata.fromCache;if(state.user&&!fromCache)listenerUid=state.user.uid;scheduleApply()},function(){state.phase='offline';paint()}),
       fb.onSnapshot(col('photos'),function(snap){snapshotPhotos(snap);scheduleApply()},function(){state.phase='offline';paint()}),
       fb.onSnapshot(col('tombstones'),function(snap){snapshotTombs(snap);scheduleApply()},function(){state.phase='offline';paint()})
     ];
@@ -596,11 +707,14 @@
       unsubs.forEach(function(fn){try{fn()}catch(e){}});
       unsubs=[];
       acked.clear();
+      pulledUid='';
+      listenerUid='';
       state.user=null;
       state.phase='signed-out';
       paint();
       return;
     }
+    if(pulledUid&&pulledUid!==user.uid){pulledUid='';listenerUid=''}
     state.user={uid:user.uid,email:user.email||'',displayName:user.displayName||''};
     state.phase='syncing';
     state.error='';
@@ -639,7 +753,7 @@
       catch(e2){db=storeMod.getFirestore(app)}
     }
     fb={
-      doc:storeMod.doc,collection:storeMod.collection,getDoc:storeMod.getDoc,getDocs:storeMod.getDocs,onSnapshot:storeMod.onSnapshot,setDoc:storeMod.setDoc,deleteDoc:storeMod.deleteDoc,writeBatch:storeMod.writeBatch,
+      doc:storeMod.doc,collection:storeMod.collection,getDoc:storeMod.getDoc,getDocs:storeMod.getDocs,onSnapshot:storeMod.onSnapshot,setDoc:storeMod.setDoc,deleteDoc:storeMod.deleteDoc,writeBatch:storeMod.writeBatch,runTransaction:storeMod.runTransaction,serverTimestamp:storeMod.serverTimestamp,
       GoogleAuthProvider:authMod.GoogleAuthProvider,signInWithPopup:authMod.signInWithPopup,signInWithRedirect:authMod.signInWithRedirect,getRedirectResult:authMod.getRedirectResult,onAuthStateChanged:authMod.onAuthStateChanged,signOut:authMod.signOut,
       getAuth:authMod.getAuth,createUserWithEmailAndPassword:authMod.createUserWithEmailAndPassword,sendPasswordResetEmail:authMod.sendPasswordResetEmail,
       initializeApp:appMod.initializeApp,getApp:appMod.getApp
@@ -844,6 +958,7 @@
     configReady:configReady,signInPlan:signInPlan,browserHelp:browserHelp,openingHelp:openingHelp,hostingNotice:hostingNotice,technicianFromAccount:technicianFromAccount,worksheetTech:worksheetTech,sameOriginAuth:sameOriginAuth,signInFailure:signInFailure,redirectFollowUp:redirectFollowUp,docId:docId,photoFits:photoFits,statusLabel:statusLabel,panelHTML:panelHTML,
     reconcile:reconcile,queueOp:queueOp,drainOps:drainOps,plain:plain,
     contentSig:contentSig,needsPush:needsPush,isQuotaError:isQuotaError,quotaMessage:quotaMessage,simulateSyncDay:simulateSyncDay,
+    flushAllowed:flushAllowed,planJobWrite:planJobWrite,buildJobWrite:buildJobWrite,
     boot:boot,signIn:signIn,signOut:signOut,afterSave:afterSave,afterPhoto:afterPhoto,afterPhotoDelete:afterPhotoDelete,beforeClearAll:beforeClearAll,
     client:client,state:current,saveCalendarChoice:saveCalendarChoice,loadCalendarChoice:loadCalendarChoice
   };

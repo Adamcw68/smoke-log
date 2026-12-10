@@ -434,7 +434,7 @@ parse_Primary(n.content)}catch(l){}a="/EncryptionInfo";n=Qe.find(e,a);if(!n||!n.
 <script src="calpush.js"></script><script src="alarmedit.js"></script><script src="labelread.js"></script><script src="addressfind.js"></script><script src="sheetfill.js"></script><script src="jobrefresh.js"></script><script src="gsignin.js"></script><script src="calpick.js"></script><script src="pdflib.js"></script><script src="transfer.js"></script><script src="firebase-config.js"></script><script src="livesync.js"></script><script src="visittype.js"></script><script src="portaldata.js"></script><script src="certificate.js"></script><script src="invoice.js"></script><script src="requests.js"></script><script src="portaladmin.js"></script>
 <script>'use strict';
 /* Clarence Coast Smoke Alarms – on-site worksheet app. All job data stays on this device (localStorage + IndexedDB for photos). */
-const APP_VERSION='2.66.1 (20261210)';
+const APP_VERSION='2.67.0 (20261210)';
 /* Live Google Calendar sync. Paste an OAuth *Web* client id below. Leave it empty to keep file import only — the app still runs.
    Google Cloud Console: enable the Calendar API, then create an OAuth client (type Web application).
    Authorized JavaScript origins must include the GitHub Pages origin, https://adamcw68.github.io
@@ -1298,7 +1298,7 @@ function formFor(j){
   }
   return f;
 }
-let saveT;function touch(id){const f=FORMS[id];f.updated=new Date().toISOString();clearTimeout(saveT);saveT=setTimeout(()=>save(LS.forms,FORMS),150);if(CURJOB===id&&location.hash.startsWith('#job/'))paintHead(JOBS.find(x=>x.id===id))}
+let saveT;function touch(id){const f=FORMS[id];if(!f)return;f.updated=new Date().toISOString();f.rev=(+f.rev||0)+1;clearTimeout(saveT);saveT=setTimeout(()=>save(LS.forms,FORMS),150);if(CURJOB===id&&location.hash.startsWith('#job/'))paintHead(JOBS.find(x=>x.id===id))}
 window.addEventListener('pagehide',()=>save(LS.forms,FORMS));
 
 
@@ -1540,19 +1540,19 @@ function applyDone(f,on,when){
 }
 function finishOnArchive(ids){
   let changed=false;
-  (ids||[]).forEach(id=>{const j=JOBS.find(x=>x.id===id);if(!j)return;const f=formFor(j);if(f.done)return;applyDone(f,true);changed=true});
+  (ids||[]).forEach(id=>{const j=JOBS.find(x=>x.id===id);if(!j)return;const f=formFor(j);if(!f.done)applyDone(f,true);touch(id);changed=true});
   if(changed)save(LS.forms,FORMS);
 }
 function setArch(ids,on){const t=new Date().toISOString(),prev=[]; // archive only sets j.arch. Photos, worksheets and PDFs stay.
   ids.forEach(id=>{const j=JOBS.find(x=>x.id===id);if(j){prev.push([id,j.arch||null]);j.arch=on?t:null}});save(LS.jobs,JOBS);return prev}
-function undoArch(prev,msg){prev.forEach(([id,a])=>{const j=JOBS.find(x=>x.id===id);if(j)j.arch=a});save(LS.jobs,JOBS);if(onList())renderList();toast(msg);portalNudge()}
+function undoArch(prev,msg){prev.forEach(([id,a])=>{const j=JOBS.find(x=>x.id===id);if(j)j.arch=a;touch(id)});save(LS.jobs,JOBS);if(onList())renderList();toast(msg);portalNudge()}
 function archiveJobs(ids,msg){const prev=setArch(ids,true);if(!prev.length)return;finishOnArchive(ids);
   if(onList())renderList();else location.hash='';
   snack(msg||(prev.length>1?'Archived '+prev.length+' jobs':'Job archived'),'Undo',()=>undoArch(prev,'Archive undone'));
   if(gcalLive())pushArchivedIds(ids).then(r=>{if(r&&r.summary)toast(r.summary);if(onList())renderList()}).catch(e=>{console.warn(e);toast('Archived on this phone. Calendar was not changed.')});
   portalNudge()}
 function restoreJobs(ids,msg){const prev=setArch(ids,false);if(!prev.length)return;
-  ids.forEach(id=>{const j=JOBS.find(x=>x.id===id);if(!j)return;j._calGen=(j._calGen||0)+1;if(j.calPush&&j.calPush.pending)j.calPush={ok:false,pending:false,status:'not-archived',at:new Date().toISOString()}});save(LS.jobs,JOBS);
+  ids.forEach(id=>{const j=JOBS.find(x=>x.id===id);if(!j)return;j._calGen=(j._calGen||0)+1;if(j.calPush&&j.calPush.pending)j.calPush={ok:false,pending:false,status:'not-archived',at:new Date().toISOString()};touch(id)});save(LS.jobs,JOBS);
   if(onList())renderList();
   snack(msg||(prev.length>1?'Unarchived '+prev.length+' jobs':'Unarchived – back in the job list'),'Undo',()=>undoArch(prev,'Unarchive undone'));
   portalNudge()}
@@ -2434,7 +2434,9 @@ function portalHTML(){return window.CCSAPortal?CCSAPortal.panelHTML():''}
 function bindPortal(root){if(window.CCSAPortal)CCSAPortal.bind(root)}
 function portalNudge(){if(window.CCSAInvoice&&CCSAInvoice.syncDrafts)CCSAInvoice.syncDrafts();if(window.CCSAPortal&&CCSAPortal.onArchived)CCSAPortal.onArchived()}
 function paintSync(){applySignedCalendar();pullRemoteCalendarChoice();const el=document.getElementById('syncpanel');if(el&&window.CCSASync){el.outerHTML=CCSASync.panelHTML(CCSASync.state());bindSync(document.getElementById('syncpanel'))}const tech=document.getElementById('settech');if(tech&&!(tech.contains(document.activeElement))){tech.outerHTML=setTechHTML();bindSetTech()}if(window.CCSAPortal&&CCSAPortal.onSync)CCSAPortal.onSync();const open=JOBS.find(x=>x.id===openJobId());if(open)paintHead(open)}
-async function backupForSync(){const pack=await worksheetPack();const db=await new Promise((res,rej)=>{const r=indexedDB.open('ccsa-sync',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('backups'))r.result.createObjectStore('backups',{keyPath:'id'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});await new Promise((res,rej)=>{const t=db.transaction('backups','readwrite');t.objectStore('backups').put({id:'before-first-sync',at:new Date().toISOString(),json:JSON.stringify(pack)});t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
+async function saveSyncBackup(id){const pack=await worksheetPack();const db=await new Promise((res,rej)=>{const r=indexedDB.open('ccsa-sync',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('backups'))r.result.createObjectStore('backups',{keyPath:'id'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});await new Promise((res,rej)=>{const t=db.transaction('backups','readwrite');t.objectStore('backups').put({id:id,at:new Date().toISOString(),json:JSON.stringify(pack)});t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
+async function backupForSync(){return saveSyncBackup('before-first-sync')}
+async function guardSnapshot(){return saveSyncBackup('downgrade-guard')}
 async function applySyncResult(result){const drop=new Set(result.dropJobs||[]);JOBS=(result.jobs||[]).filter(j=>j&&!drop.has(j.id));FORMS=result.forms||{};(result.dropJobs||[]).forEach(id=>{delete FORMS[id]});try{localStorage.setItem(LS.jobs,JSON.stringify(JOBS));localStorage.setItem(LS.forms,JSON.stringify(FORMS))}catch(e){toast('Storage full – could not save')}
   for(const id of result.dropPhotos||[]){try{await photoDel(id)}catch(e){}}
   for(const p of result.pullPhotos||[]){if(!p||!p.b64)continue;try{await photoPut({id:p.id,job:p.job||'',slot:p.slot||'',type:p.type||'image/jpeg',data:b642ab(p.b64),w:p.w||0,h:p.h||0,ts:p.ts||''})}catch(e){console.warn(e)}}
@@ -2443,7 +2445,7 @@ async function applySyncResult(result){const drop=new Set(result.dropJobs||[]);J
   if(openId){if(!typing)renderJob(openId);const open=JOBS.find(x=>x.id===openId);if(open)paintHead(open)}
   else if(!typing&&onList())renderList()}
 function syncHooks(){
-  return {jobsKey:LS.jobs,formsKey:LS.forms,storage:localStorage,getJobs:function(){return JOBS},getForms:function(){return FORMS},photoAll:function(){return photoAll().catch(function(){return []})},photoGet:function(id){return photoGet(id)},toB64:ab2b64,persistJobs:function(){try{localStorage.setItem(LS.jobs,JSON.stringify(JOBS))}catch(e){}},backup:backupForSync,applyResult:applySyncResult,paint:paintSync};
+  return {jobsKey:LS.jobs,formsKey:LS.forms,storage:localStorage,appVersion:APP_VERSION,getJobs:function(){return JOBS},getForms:function(){return FORMS},photoAll:function(){return photoAll().catch(function(){return []})},photoGet:function(id){return photoGet(id)},toB64:ab2b64,persistJobs:function(){try{localStorage.setItem(LS.jobs,JSON.stringify(JOBS))}catch(e){}},backup:backupForSync,guardSnapshot:guardSnapshot,applyResult:applySyncResult,paint:paintSync};
 }
 async function worksheetPack(){let photos=[];try{photos=(await photoAll()).map(p=>({id:p.id,job:p.job,slot:p.slot,type:p.type,w:p.w,h:p.h,ts:p.ts,b64:ab2b64(p.data)}))}catch(e){console.warn(e);toast('Photos could not be read. The file has the worksheets without those photos.')}
   let pdfs=[];try{pdfs=(await pdfAll()).map(p=>({id:p.id,name:p.name,day:p.day,addr:p.addr,street:p.street,stamp:p.stamp,made:p.made,incomplete:!!p.incomplete,b64:ab2b64(p.bytes)}))}catch(e){console.warn(e);toast('Saved PDFs could not be read. The file has the worksheets without those PDFs.')}

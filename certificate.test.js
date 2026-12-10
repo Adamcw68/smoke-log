@@ -323,9 +323,14 @@ test('a stale worksheet date follows a later appointment and keeps an earlier or
   assert.equal(certs.dayPlan(jobs,forms,{date:'2026-11-16'}).worksheets.map(function(item){return item.id}).join(','),'typed');
   const older=certs.completionPatch({date:'2026-11-01',dateSet:true,done:false},true,'2026-11-23T06:00:00.000Z');
   assert.equal(older.date,'2026-11-01');
-  assert.equal(certs.jobDay({id:'kept',svc:'2026-11-01T09:00:00+11:00',addr:'1 Kept St'},older),'2026-11-23');
-  const todayPlan=certs.dayPlan([{id:'kept',svc:'2026-11-01T09:00:00+11:00',addr:'1 Kept St',agent:'Ray White Maclean/Yamba'}],{kept:Object.assign({agent:'Ray White Maclean/Yamba',addr:'1 Kept St',tech:'Craig Robinson',alarms:1,al:[{room:'Hallway',power:['240v'],yn:{comply:'Yes',located:'Yes',button:'Yes',affixed:'Yes'}}]},older)},{date:'2026-11-23',agency:''});
+  assert.equal(certs.jobDay({id:'kept',svc:'2026-11-01T09:00:00+11:00',addr:'1 Kept St'},older),'2026-11-01');
+  const todayPlan=certs.dayPlan([{id:'kept',svc:'2026-11-01T09:00:00+11:00',addr:'1 Kept St',agent:'Ray White Maclean/Yamba'}],{kept:Object.assign({agent:'Ray White Maclean/Yamba',addr:'1 Kept St',tech:'Craig Robinson',alarms:1,al:[{room:'Hallway',power:['240v'],yn:{comply:'Yes',located:'Yes',button:'Yes',affixed:'Yes'}}]},older)},{date:'2026-11-01',agency:''});
   assert.deepEqual(todayPlan.worksheets.map(function(item){return item.id}),['kept']);
+  const typedDec={done:true,doneAt:'2026-12-09T14:00:00.000Z',date:'2026-12-09',dateSet:true,agent:'Ray White Maclean/Yamba',addr:'9 Typed St',tech:'Craig Robinson',alarms:1,al:[{room:'Hallway',power:['240v'],yn:{comply:'Yes',located:'Yes',button:'Yes',affixed:'Yes'}}]};
+  const decJob={id:'dec9',svc:'2026-12-04T09:00:00+11:00',addr:'9 Typed St',agent:'Ray White Maclean/Yamba'};
+  assert.equal(certs.jobDay(decJob,typedDec),'2026-12-09');
+  assert.deepEqual(certs.dayPlan([decJob],{dec9:typedDec},{date:'2026-12-09',agency:''}).worksheets.map(function(item){return item.id}),['dec9']);
+  assert.equal(certs.dayPlan([decJob],{dec9:typedDec},{date:'2026-12-10',agency:''}).worksheets.length,0);
 });
 
 test('the worksheet page circles the chosen answers and splits a long visit',function(){

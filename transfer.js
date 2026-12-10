@@ -46,6 +46,45 @@
     });
     return winner;
   }
+  function revOf(form){
+    const n=+(form&&form.rev);
+    return isFinite(n)&&n>0?n:0;
+  }
+  /* A finished worksheet has been ticked done and stamped. Null updated is oldest, not newest. */
+  function stickyDone(form){
+    return !!(form&&form.done&&form.doneAt);
+  }
+  /* An untick counts only when that side says done===false and is strictly newer, or has a higher rev. */
+  function explicitUntick(candidate,sticky){
+    if(!candidate||candidate.done!==false||!stickyDone(sticky))return false;
+    if(revOf(candidate)>revOf(sticky))return true;
+    return !!(candidate.updated&&timeOf(candidate.updated)>timeOf(sticky.updated));
+  }
+  /* Keep a done worksheet. A stub replaces it only with an explicit newer untick. */
+  function chooseForm(current,incoming){
+    if(!incoming)return current||null;
+    if(!current)return incoming;
+    if(stickyDone(current)&&!stickyDone(incoming)){
+      return explicitUntick(incoming,current)?incoming:current;
+    }
+    if(stickyDone(incoming)&&!stickyDone(current)){
+      return explicitUntick(current,incoming)?current:incoming;
+    }
+    const cT=timeOf(current.updated);
+    const iT=timeOf(incoming.updated);
+    if(iT>cT)return incoming;
+    if(cT>iT)return current;
+    if(revOf(incoming)>revOf(current))return incoming;
+    return current;
+  }
+  function lostSticky(original,current){
+    const ids=[];
+    Object.keys(original||{}).forEach(function(id){
+      if(!stickyDone(original[id]))return;
+      if(!stickyDone(current&&current[id]))ids.push(id);
+    });
+    return ids;
+  }
   /* local and incoming are {jobs, forms, photos, pdfs}. Photos and PDFs already here are not removed. */
   function mergeWorksheets(local,incoming){
     local=local||{};incoming=incoming||{};
@@ -74,9 +113,8 @@
         return;
       }
       const localForm=forms[cur.id];
-      const localT=timeOf(localForm&&localForm.updated);
-      const incT=timeOf(incForm&&incForm.updated);
-      if(incForm&&incT>localT){
+      const chosen=chooseForm(localForm,incForm);
+      if(incForm&&chosen===incForm){
         forms[cur.id]=incForm;
         unionPhotoRefs(forms[cur.id],localForm);
         if(clean(incForm.agent))cur.agent=incForm.agent;
@@ -90,6 +128,14 @@
         report.kept.push(cur.addr||cur.id);
       }
     });
+    const lostLocal=lostSticky(local.forms,forms);
+    const lostInc=lostSticky(incoming.forms,forms);
+    if(lostLocal.length>=3)lostLocal.forEach(function(id){if(local.forms[id])forms[id]=local.forms[id]});
+    if(lostInc.length>=3)lostInc.forEach(function(id){if(incoming.forms[id])forms[id]=incoming.forms[id]});
+    const flipped=Math.max(lostLocal.length,lostInc.length);
+    report.blocked=flipped>=3;
+    report.downgraded=flipped;
+    report.warning=report.blocked?('Sync stopped a batch that would mark '+flipped+' completed jobs as not done. A copy was kept on this phone.'):'';
     const havePhoto=new Map((local.photos||[]).map(function(p){return [p&&p.id,p]}));
     (incoming.photos||[]).forEach(function(p){
       if(!p||!p.id)return;
@@ -115,6 +161,7 @@
     bits.push('Updated '+report.newer.length+' newer worksheet'+(report.newer.length===1?'':'s')+'.');
     if(report.kept.length)bits.push(report.kept.length+' already here kept its worksheet, because it was newer or the same.');
     bits.push('Nothing already on this device was deleted.');
+    if(report.warning)bits.push(report.warning);
     return bits.join(' ');
   }
   function alarmRow(job,form,alarm,index){
@@ -157,5 +204,5 @@
     if(Array.isArray(data.events)||Array.isArray(data.items))return false;
     return !!(data.forms||data.photos||data.pdfs||data.version>=4);
   }
-  return {mergeWorksheets:mergeWorksheets,mergeMessage:mergeMessage,sheetRows:sheetRows,isWorksheetPack:isWorksheetPack,dupKey:dupKey,placePhoto:placePhoto,unionPhotoRefs:unionPhotoRefs};
+  return {mergeWorksheets:mergeWorksheets,mergeMessage:mergeMessage,sheetRows:sheetRows,isWorksheetPack:isWorksheetPack,dupKey:dupKey,placePhoto:placePhoto,unionPhotoRefs:unionPhotoRefs,chooseForm:chooseForm,stickyDone:stickyDone,explicitUntick:explicitUntick,lostSticky:lostSticky,revOf:revOf};
 });
