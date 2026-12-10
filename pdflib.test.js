@@ -53,7 +53,9 @@ test('service day uses the worksheet date, otherwise Sydney time',function(){
   const moved=form({date:'2026-11-09'});
   assert.equal(pdf.serviceDay(job({svc:'2026-11-08T09:00:00+11:00'}),moved),'2026-11-09');
   const finishedToday=form({date:'2026-11-01',dateSet:true,done:true,doneAt:'2026-12-09T14:00:00.000Z'});
-  assert.equal(pdf.serviceDay(job({svc:'2026-11-01T09:00:00+11:00'}),finishedToday),'2026-12-10');
+  assert.equal(pdf.serviceDay(job({svc:'2026-11-01T09:00:00+11:00'}),finishedToday),'2026-11-01');
+  const stampedOnly=form({date:'2026-11-01',done:true,doneAt:'2026-12-09T14:00:00.000Z'});
+  assert.equal(pdf.serviceDay(job({svc:'2026-11-01T09:00:00+11:00'}),stampedOnly),'2026-12-10');
   const legacy=form({date:'2026-08-12',done:true});
   assert.equal(pdf.serviceDay(job({svc:'2026-08-01T09:00:00+11:00'}),legacy),'2026-08-12');
   const open=form({date:'2026-11-01',done:false,doneAt:'2026-12-09T14:00:00.000Z'});
@@ -108,8 +110,13 @@ test('a day lists saved PDFs in appointment order and leaves the rest out',funct
   const doneLate=job({id:'donelate',addr:'8 Done Late St, Yamba NSW 2464',street:'8 Done Late St',svc:'2026-11-01T09:00:00+11:00'});
   const doneForms=Object.assign({},forms,{donelate:form({date:'2026-11-01',dateSet:true,done:true,doneAt:'2026-11-08T01:00:00+11:00',addr:doneLate.addr})});
   const withDone=pdf.dayPlan(jobs.concat([doneLate]),doneForms,records,'2026-11-08');
-  assert.equal(withDone.rows.some(function(r){return r.id==='donelate'}),true);
-  assert.equal(pdf.dayPlan(jobs.concat([doneLate]),doneForms,records,'2026-11-01').rows.some(function(r){return r.id==='donelate'}),false);
+  assert.equal(withDone.rows.some(function(r){return r.id==='donelate'}),false);
+  assert.equal(pdf.dayPlan(jobs.concat([doneLate]),doneForms,records,'2026-11-01').rows.some(function(r){return r.id==='donelate'}),true);
+  const typedDec=job({id:'dec9',addr:'9 Typed St, Yamba NSW 2464',street:'9 Typed St',svc:'2026-12-04T09:00:00+11:00'});
+  const decForms={dec9:form({date:'2026-12-09',dateSet:true,done:true,doneAt:'2026-12-09T14:00:00.000Z',addr:typedDec.addr})};
+  assert.equal(pdf.serviceDay(typedDec,decForms.dec9),'2026-12-09');
+  assert.equal(pdf.dayPlan([typedDec],decForms,[], '2026-12-09').rows.some(function(r){return r.id==='dec9'}),true);
+  assert.equal(pdf.dayPlan([typedDec],decForms,[], '2026-12-10').rows.some(function(r){return r.id==='dec9'}),false);
   assert.equal(pdf.dayPlan(jobs,forms,records,'2026-01-01').rows.length,0);
   assert.match(pdf.HELP,/share sheet/);
   assert.match(pdf.HELP,/does not email/);

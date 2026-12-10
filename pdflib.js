@@ -125,8 +125,12 @@
   function jobFinished(job,form){
     return !!((form&&form.done)||(job&&job.arch));
   }
-  /* A finished job uses the Sydney day it was ticked done. Otherwise the worksheet date, then the appointment. Never invents a form. */
+  /* A finished job keeps a date the technician typed. Otherwise the Sydney day it was ticked done, then the worksheet date, then the appointment. Never invents a form. */
   function serviceDay(job,form){
+    if(jobFinished(job,form)&&form&&form.dateSet){
+      const typed=String(form.date||'').slice(0,10);
+      if(isYMD(typed))return typed;
+    }
     if(jobFinished(job,form)){
       const done=form&&form.doneAt?sydneyDay(form.doneAt):'';
       if(done)return done;

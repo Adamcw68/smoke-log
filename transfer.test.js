@@ -79,6 +79,59 @@ test('an older import does not replace a newer worksheet, photo, or PDF',functio
   assert.equal(out.report.added.length,0);
 });
 
+function doneForm(over){
+  return Object.assign({done:true,doneAt:'2026-12-10T04:00:00.000Z',updated:'2026-12-10T04:00:00.000Z',rev:1,date:'2026-12-10',agent:'RWY',tenancy:'',tech:'Adam Westerman',alarms:1,comments:'Hallway',al:[{db:'99.5',yn:{cleaned:'Yes'},power:['240v'],photos:[]}],photos:[]},over||{});
+}
+function stubForm(over){
+  return Object.assign({done:false,doneAt:'',updated:null,rev:0,date:'2026-12-04',agent:'',tenancy:'',tech:'',alarms:1,comments:'',al:[],photos:[]},over||{});
+}
+
+test('a finished worksheet is not replaced by a stale stub',function(){
+  const local={jobs:[job('a','1 Circle St, Yamba NSW 2464')],forms:{a:doneForm({updated:null,rev:1})},photos:[],pdfs:[]};
+  const stale={jobs:[job('a','1 Circle St, Yamba NSW 2464')],forms:{a:stubForm({updated:null})},photos:[],pdfs:[]};
+  const kept=xfer.mergeWorksheets(local,stale);
+  assert.equal(kept.forms.a.done,true);
+  assert.equal(kept.forms.a.doneAt,'2026-12-10T04:00:00.000Z');
+  const older=xfer.mergeWorksheets(
+    {jobs:[job('a','1 Circle St, Yamba NSW 2464')],forms:{a:doneForm()},photos:[],pdfs:[]},
+    {jobs:[job('a','1 Circle St, Yamba NSW 2464')],forms:{a:stubForm({updated:'2026-12-09T00:00:00.000Z',rev:9})},photos:[],pdfs:[]}
+  );
+  assert.equal(older.forms.a.done,false);
+  assert.equal(older.forms.a.rev,9);
+  const untick=xfer.mergeWorksheets(local,{jobs:[job('a','1 Circle St, Yamba NSW 2464')],forms:{a:stubForm({updated:'2026-12-11T00:00:00.000Z',rev:2})},photos:[],pdfs:[]});
+  assert.equal(untick.forms.a.done,false);
+  assert.equal(xfer.explicitUntick(stubForm({updated:null}),doneForm()),false);
+  assert.equal(xfer.explicitUntick(stubForm({updated:'2026-12-11T00:00:00.000Z'}),doneForm({updated:null})),true);
+  const byRev=xfer.chooseForm(doneForm({updated:null,rev:1}),stubForm({updated:null,rev:4}));
+  assert.equal(byRev.done,false);
+  assert.equal(byRev.rev,4);
+});
+
+test('an exported done worksheet restores over a local stub',function(){
+  const stub=stubForm({updated:'2026-12-11T08:00:00.000Z',rev:3});
+  const done=doneForm({updated:'2026-12-10T04:00:00.000Z',rev:1});
+  const one=xfer.mergeWorksheets(
+    {jobs:[job('a','1 Circle St, Yamba NSW 2464')],forms:{a:stubForm()},photos:[],pdfs:[]},
+    {jobs:[job('a','1 Circle St, Yamba NSW 2464')],forms:{a:done},photos:[],pdfs:[]}
+  );
+  assert.equal(one.forms.a.done,true);
+  assert.equal(one.forms.a.doneAt,done.doneAt);
+  const jobs=[],localForms={},fileForms={};
+  for(let i=0;i<3;i++){
+    const id='j'+i;
+    jobs.push(job(id,i+' Street, Yamba NSW 2464'));
+    localForms[id]=Object.assign({},stub);
+    fileForms[id]=doneForm({updated:'2026-12-10T04:00:00.000Z'});
+  }
+  const bulk=xfer.mergeWorksheets({jobs:jobs,forms:localForms,photos:[],pdfs:[]},{jobs:jobs,forms:fileForms,photos:[],pdfs:[]});
+  assert.equal(bulk.forms.j0.done,true);
+  assert.equal(bulk.forms.j1.done,true);
+  assert.equal(bulk.forms.j2.done,true);
+  assert.equal(bulk.report.blocked,true);
+  assert.match(bulk.report.warning,/3 completed jobs/);
+  assert.match(xfer.mergeMessage(bulk.report),/kept on this phone/);
+});
+
 test('the spreadsheet has one row per alarm and does not invent a sound level',function(){
   const rows=xfer.sheetRows([job('a','1 Circle St, Yamba NSW 2464',{agent:'RWY',p1:'0400 111 222'})],{
     a:{agent:'RWY',tenancy:'Holiday',tech:'Adam Westerman',date:'2026-11-09',alarms:2,comments:'Gate',al:[{db:'99.5',room:'Hallway',power:['240v'],yn:{battery:'Yes',cleaned:'Yes'}},{db:'',room:'Bedroom',power:['Lithium'],yn:{battery:'',cleaned:'Yes'}}]}

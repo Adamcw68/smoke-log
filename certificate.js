@@ -504,14 +504,15 @@
     const stamps=[form&&form.updated,form&&form.doneAt,job&&job.updated,job&&job.arch].map(calendarDay).filter(Boolean);
     return stamps.sort().slice(-1)[0]||'';
   }
-  /* Finished work uses the day it was completed. A legacy worksheet keeps a date the
-     technician typed. A stale date yields to a later appointment only when that
+  /* Finished work keeps a date the technician typed. Otherwise it uses the Sydney day
+     it was completed. A stale date yields to a later appointment only when that
      appointment is not still in the future. */
   function jobDay(job,form){
     const svcDay=calendarDay(job&&job.svc);
     const raw=String(form&&form.date!=null?form.date:'').trim();
     const written=calendarDay(raw);
     if(jobFinished(job,form)){
+      if(form&&form.dateSet&&written)return written;
       const doneDay=calendarDay(form&&form.doneAt);
       if(doneDay)return doneDay;
       const anchor=anchorDay(job,form);
