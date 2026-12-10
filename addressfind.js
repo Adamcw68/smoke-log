@@ -86,5 +86,88 @@
       return matches(jobFields(job,forms&&job&&forms[job.id]),q);
     });
   }
-  return {canon:canon,matches:matches,jobFields:jobFields,searchJobs:searchJobs,addressLines:addressLines};
+  /* Firestore doc ids encode "|" as %7C. Both spellings are the same job id. */
+  function canonicalJobId(id){
+    let s=String(id==null?'':id);
+    for(let i=0;i<2;i++){
+      if(s.indexOf('%')<0)break;
+      try{
+        const next=decodeURIComponent(s);
+        if(next===s)break;
+        s=next;
+      }catch(e){break}
+    }
+    return s;
+  }
+  const PLACE=/\b(?:nsw|qld|vic|tas|sa|wa|act|nt)\b/gi;
+  const STREET_WORD={street:1,road:1,avenue:1,drive:1,court:1,place:1,crescent:1,terrace:1,parade:1,highway:1,lane:1,close:1,boulevard:1,circuit:1,esplanade:1,way:1,square:1};
+  /* Street number and name only. Suburb, state and postcode are a suffix, not a different property. */
+  function propertyKey(job,form){
+    job=job||{};
+    form=form||{};
+    const addr=tidy((form.addr)||job.addr||'');
+    const street=tidy(job.street||'');
+    const town=tidy(job.town||'');
+    const lines=addressLines(addr||street,street,town);
+    let s=canon(lines.line1||street||addr);
+    const blob=addr+' '+street+' '+town;
+    const hadPlace=/,/.test(addr)||PLACE.test(blob)||/\b\d{4}\b/.test(blob)||!!town;
+    PLACE.lastIndex=0;
+    s=s.replace(PLACE,' ').replace(/\b\d{4}\b/g,' ').replace(/\s+/g,' ').trim();
+    PLACE.lastIndex=0;
+    if(hadPlace){
+      const words=s.split(' ').filter(Boolean);
+      const hasSuffix=words.some(function(word){return STREET_WORD[word]});
+      const hasNumber=words.some(function(word){return /\d/.test(word)});
+      const last=words[words.length-1];
+      if(hasSuffix&&hasNumber&&words.length>=3&&last&&!STREET_WORD[last]&&!/\d/.test(last)){
+        words.pop();
+        s=words.join(' ');
+      }
+    }
+    return s;
+  }
+  function formForJob(forms,job){
+    if(!forms||!job||forms[job.id]==null)return null;
+    return forms[job.id];
+  }
+  function formRank(form){
+    const finished=form&&form.done&&form.doneAt?1:0;
+    const rev=+(form&&form.rev);
+    const updated=Date.parse(form&&form.updated);
+    return {finished:finished,rev:isFinite(rev)&&rev>0?rev:0,updated:isNaN(updated)?0:updated};
+  }
+  /* Output helper. The jobs array and each job are left unchanged. */
+  function dedupeDayJobs(jobs,forms){
+    const list=(jobs||[]).filter(function(job){return job&&job.id!=null});
+    function better(current,job){
+      if(!current)return job;
+      const a=formRank(formForJob(forms,current));
+      const b=formRank(formForJob(forms,job));
+      if(a.finished!==b.finished)return b.finished>a.finished?job:current;
+      if(a.rev!==b.rev)return b.rev>a.rev?job:current;
+      if(a.updated!==b.updated)return b.updated>a.updated?job:current;
+      return current;
+    }
+    const byId=new Map();
+    list.forEach(function(job){
+      const id=canonicalJobId(job.id);
+      byId.set(id,better(byId.get(id)||null,job));
+    });
+    const byAddr=new Map();
+    const order=[];
+    byId.forEach(function(job){
+      const key=propertyKey(job,formForJob(forms,job));
+      if(!key){order.push(job);return}
+      const prev=byAddr.get(key);
+      if(!prev){byAddr.set(key,job);order.push(job);return}
+      const winner=better(prev,job);
+      byAddr.set(key,winner);
+      const at=order.indexOf(prev);
+      if(at>=0)order[at]=winner;
+    });
+    const chosen=new Set(order);
+    return list.filter(function(job){return chosen.has(job)});
+  }
+  return {canon:canon,matches:matches,jobFields:jobFields,searchJobs:searchJobs,addressLines:addressLines,canonicalJobId:canonicalJobId,propertyKey:propertyKey,dedupeDayJobs:dedupeDayJobs};
 });

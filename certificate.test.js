@@ -475,3 +475,44 @@ test('one worksheet and one agent pack download without another agency or a tena
   const arch=html.slice(html.indexOf('function archiveJobs'),html.indexOf('function restoreJobs'));
   assert.match(arch,/pushArchivedIds\(ids\)/);
 });
+
+test('a day PDF prints one copy of a property and leaves the stored jobs alone',function(){
+  const alarm={room:'Hallway',power:['240v'],sensor:['Photo-Electric'],manufacturer:'Brooks',model:'PE123',expiry:'8/2031',yn:{comply:'Yes',located:'Yes',button:'Yes',affixed:'Yes'}};
+  const finished={done:true,doneAt:'2026-08-12T02:00:00.000Z',date:'2026-08-12',rev:1,updated:'2026-08-12T02:00:00.000Z',agent:'Ray White Maclean/Yamba',agentSet:true,tech:'Adam Westerman',alarms:1,al:[alarm]};
+  const stub={done:false,updated:'2026-08-12T06:00:00.000Z',rev:4,date:'2026-08-12',agent:'Ray White Maclean/Yamba',alarms:1,al:[alarm]};
+  const jobs=[
+    {id:'18river%7Cst',addr:'18 River Street, Maclean NSW 2463',street:'18 River Street',town:'Maclean',agent:'Ray White Maclean/Yamba',svc:'2026-08-12T09:00:00',order:2,row:2,contact:'Jane Tenant',p1:'0400 111 222'},
+    {id:'18river|st',addr:'18 River St, Maclean NSW 2463',street:'18 River St',town:'Maclean',agent:'Ray White Maclean/Yamba',svc:'2026-08-12T09:00:00',order:1,row:1},
+    {id:'18river|st#off-20260812',addr:'18 River Street, Maclean NSW 2463',street:'18 River Street',town:'Maclean',agent:'Ray White Maclean/Yamba',svc:'2026-08-12T11:00:00',order:3,row:3,contact:'Jane Tenant',p1:'0400 111 222'},
+    {id:'three',addr:'3 Little High St, Yamba NSW 2464',street:'3 Little High St',town:'Yamba',agent:'Ray White Maclean/Yamba',svc:'2026-08-12T10:00:00',order:4,row:4},
+    {id:'five',addr:'5 Little High Street, Yamba NSW 2464',street:'5 Little High Street',town:'Yamba',agent:'Ray White Maclean/Yamba',svc:'2026-08-12T10:30:00',order:5,row:5}
+  ];
+  const forms={
+    '18river|st':Object.assign({addr:jobs[1].addr},finished),
+    '18river|st#off-20260812':Object.assign({addr:jobs[2].addr},stub),
+    three:Object.assign({addr:jobs[3].addr},finished,{rev:3}),
+    five:Object.assign({addr:jobs[4].addr},finished)
+  };
+  const before=JSON.stringify(jobs);
+  const plan=certs.dayPlan(jobs,forms,{date:'2026-08-12',agency:''});
+  assert.deepEqual(plan.worksheets.map(function(item){return item.id}),['18river|st','three','five']);
+  assert.deepEqual(plan.certificates.map(function(item){return item.id}),['18river|st','three','five']);
+  assert.equal(plan.omitted.some(function(item){return item.id==='18river%7Cst'||item.id==='18river|st#off-20260812'}),false);
+  assert.equal(JSON.stringify(jobs),before);
+  const text=certs.pdfText(certs.buildDayFiles(jobs,forms,{date:'2026-08-12'}).worksheetBytes);
+  assert.match(text,/18 River St/);
+  assert.equal(text.includes('18 River Street'),false);
+  assert.match(text,/3 Little High/);
+  assert.match(text,/5 Little High/);
+  assert.equal(/\bHW\b/.test(text),false);
+  assert.equal(text.includes('Jane Tenant'),false);
+  assert.equal(text.includes('0400 111 222'),false);
+  const newer=Object.assign({},finished,{rev:1,updated:'2026-08-12T01:00:00.000Z'});
+  const older=Object.assign({},finished,{rev:1,updated:'2026-08-11T01:00:00.000Z'});
+  const pair=certs.dayPlan(
+    [{id:'a',addr:'9 Church St, Maclean NSW 2463',street:'9 Church St',town:'Maclean',agent:'Ray White Maclean/Yamba',svc:'2026-08-12T09:00:00',order:1},{id:'b',addr:'9 Church Street, Maclean NSW 2463',street:'9 Church Street',town:'Maclean',agent:'Ray White Maclean/Yamba',svc:'2026-08-12T09:00:00',order:2}],
+    {a:Object.assign({addr:'9 Church St, Maclean NSW 2463'},older),b:Object.assign({addr:'9 Church Street, Maclean NSW 2463'},newer)},
+    {date:'2026-08-12'}
+  );
+  assert.deepEqual(pair.worksheets.map(function(item){return item.id}),['b']);
+});

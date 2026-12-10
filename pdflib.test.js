@@ -225,6 +225,22 @@ test('changing the measured sound level or the sheet marks leaves the saved PDF 
   assert.equal(rec.bytes[0],0x25);
 });
 
+test('the library lists one row for a repeated property on that day',function(){
+  const finished=form({date:'2026-11-08',done:true,doneAt:'2026-11-08T01:00:00+11:00',rev:2,updated:'2026-11-08T01:00:00.000Z'});
+  const stub=form({date:'2026-11-08',done:false,rev:9,updated:'2026-11-08T05:00:00.000Z'});
+  const kept=job({id:'12river|a',addr:'12 River Street, Yamba NSW 2464',street:'12 River Street',town:'Yamba',svc:'2026-11-08T09:00:00+11:00'});
+  const copy=job({id:'12river%7Ca',addr:'12 River St, Yamba NSW 2464',street:'12 River St',town:'Yamba',svc:'2026-11-08T09:30:00+11:00'});
+  const three=job({id:'three',addr:'3 Little High St, Yamba NSW 2464',street:'3 Little High St',town:'Yamba',svc:'2026-11-08T10:00:00+11:00'});
+  const five=job({id:'five',addr:'5 Little High St, Yamba NSW 2464',street:'5 Little High St',town:'Yamba',svc:'2026-11-08T10:30:00+11:00'});
+  const jobs=[copy,kept,three,five];
+  const before=JSON.stringify(jobs);
+  const forms={'12river|a':Object.assign({},finished,{addr:kept.addr}),three:Object.assign({},finished,{addr:three.addr}),five:Object.assign({},finished,{addr:five.addr}),'12river%7Ca':Object.assign({},stub,{addr:copy.addr})};
+  const plan=pdf.dayPlan(jobs,forms,[], '2026-11-08');
+  assert.deepEqual(plan.rows.map(function(row){return row.id}),['12river|a','three','five']);
+  assert.equal(JSON.stringify(jobs),before);
+  assert.equal(plan.rows.some(function(row){return row.id==='12river%7Ca'}),false);
+});
+
 test('a saved PDF whose worksheet disappeared is not treated as current',function(){
   const j=job({id:'a'});
   const rec=record({job:j,form:form()});
