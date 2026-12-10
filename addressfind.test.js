@@ -140,3 +140,27 @@ test('typing an address keeps the search field and narrows the list',{timeout:90
     server.kill();
   }
 });
+
+test('the same property collapses and a different street number does not',function(){
+  assert.equal(find.canonicalJobId('18river%7Cst'),'18river|st');
+  assert.equal(find.canonicalJobId('18river%257Cst'),'18river|st');
+  const full={addr:'18 River Street, Maclean NSW 2463',street:'18 River Street',town:'Maclean'};
+  const short={addr:'18 River St',street:'18 River St',town:''};
+  const spaced={addr:'18  river   street,  Maclean nsw 2463'};
+  assert.equal(find.propertyKey(full,null),find.propertyKey(short,null));
+  assert.equal(find.propertyKey(full,null),find.propertyKey(spaced,null));
+  assert.equal(find.propertyKey({addr:'Unit 1, 14 Queen Street, Yamba NSW 2464',town:'Yamba'},null),find.propertyKey({addr:'1/14 Queen St'},null));
+  assert.notEqual(find.propertyKey({addr:'3 Little High St, Yamba NSW 2464',town:'Yamba'},null),find.propertyKey({addr:'5 Little High St, Yamba NSW 2464',town:'Yamba'},null));
+  assert.notEqual(find.propertyKey({addr:'Unit 1, 14 Queen Street, Yamba NSW 2464'},null),find.propertyKey({addr:'Unit 2, 14 Queen Street, Yamba NSW 2464'},null));
+  assert.notEqual(find.propertyKey({addr:'8/5 Beach St, Yamba NSW 2464'},null),find.propertyKey({addr:'5 Beach St, Yamba NSW 2464'},null));
+  const encoded={id:'18river%7Cst',addr:'18 River Street, Maclean NSW 2463',street:'18 River Street',town:'Maclean'};
+  const plain={id:'18river|st',addr:'18 River St, Maclean NSW 2463',street:'18 River St',town:'Maclean'};
+  const other={id:'five',addr:'5 Little High St, Yamba NSW 2464',street:'5 Little High St',town:'Yamba'};
+  const jobs=[encoded,plain,other];
+  const before=JSON.stringify(jobs);
+  const forms={'18river|st':{done:true,doneAt:'2026-12-10T04:00:00.000Z',rev:2,updated:'2026-12-10T04:00:00.000Z'}};
+  const kept=find.dedupeDayJobs(jobs,forms);
+  assert.deepEqual(kept.map(function(job){return job.id}),['18river|st','five']);
+  assert.equal(JSON.stringify(jobs),before);
+  assert.equal(jobs.length,3);
+});

@@ -192,16 +192,30 @@
       record:record||null
     };
   }
+  function addressApi(){
+    if(typeof CCSAAddress!=='undefined'&&CCSAAddress.dedupeDayJobs)return CCSAAddress;
+    if(typeof require==='function'){try{return require('./addressfind.js')}catch(e){return null}}
+    return null;
+  }
   function dayPlan(jobs,forms,records,day){
     const want=isYMD(day)?day:'';
     const recs=new Map();
     (records||[]).forEach(function(r){if(r&&r.id)recs.set(String(r.id),r)});
     const used=new Set();
     const rows=[];
+    const pool=[];
     (jobs||[]).forEach(function(job){
       if(!job||job.id==null)return;
       const form=forms&&Object.prototype.hasOwnProperty.call(forms,job.id)?forms[job.id]:null;
       if(serviceDay(job,form)!==want)return;
+      pool.push(job);
+    });
+    const api=addressApi();
+    const source=api&&api.dedupeDayJobs?api.dedupeDayJobs(pool,forms):pool;
+    const kept=new Set(source);
+    pool.forEach(function(job){if(!kept.has(job))used.add(String(job.id))});
+    source.forEach(function(job){
+      const form=forms&&Object.prototype.hasOwnProperty.call(forms,job.id)?forms[job.id]:null;
       used.add(String(job.id));
       rows.push(rowFor(job,form,recs.get(String(job.id))||null));
     });

@@ -1022,12 +1022,35 @@
     });
     return out;
   }
+  function addressApi(){
+    if(typeof CCSAAddress!=='undefined'&&CCSAAddress.dedupeDayJobs)return CCSAAddress;
+    if(typeof require==='function'){try{return require('./addressfind.js')}catch(e){return null}}
+    return null;
+  }
+  /* Same property once for this day. Stored jobs are not changed. */
+  function dayForm(forms,job){
+    if(!forms||!job||forms[job.id]==null)return null;
+    return forms[job.id];
+  }
+  function dayCopies(jobs,forms,date){
+    if(!date)return (jobs||[]).filter(Boolean);
+    const pool=(jobs||[]).filter(function(job){
+      if(!job)return false;
+      const form=dayForm(forms,job);
+      return calendarDay(job.svc)===date||calendarDay(form&&form.doneAt)===date||jobDay(job,form)===date;
+    });
+    const api=addressApi();
+    return api&&api.dedupeDayJobs?api.dedupeDayJobs(pool,forms):pool;
+  }
   function dayPlan(jobs,forms,options){
-    const plan=printPlan(jobs,forms,options);
+    options=options||{};
+    const date=options.date?isoDate(options.date):'';
+    const source=dayCopies(jobs,forms,date);
+    const plan=printPlan(source,forms,options);
     const names=dayFileName(plan.date);
     plan.worksheetFile=names.worksheetFile;
     plan.certificateFile=names.certificateFile;
-    plan.omitted=dayOmissions(jobs,forms,plan);
+    plan.omitted=dayOmissions(source,forms,plan);
     return plan;
   }
   function agentPlan(jobs,forms,options){
