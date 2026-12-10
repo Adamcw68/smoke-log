@@ -412,7 +412,7 @@ test('worksheet rules stay, photos stay in the saved PDF, and reload keeps them'
   assert.equal(after.cleaned,'Yes');
   assert.equal(after.isNew,true);
   const sw=await page.evaluate(async()=>await (await fetch('sw.js')).text());
-  assert.match(sw,/ccsa-v2\.67\.0-20261210/);
+  assert.match(sw,/ccsa-v2\.68\.0-20261210/);
   assert.match(sw,/pdflib\.js/);
   assert.match(sw,/sheetfill\.js/);
   assertNoAppError(page);
