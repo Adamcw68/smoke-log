@@ -128,7 +128,10 @@ test('a service report matches the agency layout and leaves the tenant off',func
   const failed=certs.complianceModel(find('9 Church'),{due:'2027-10-02'});
   assert.equal(failed.validUntil,'');
   assert.match(failed.statement,/did not pass the checks/);
-  assert.equal(certs.fileName(cert),'CCSA-2026-08-12-18-River-Street.pdf');
+  assert.equal(certs.fileName(cert),'18 River Street Maclean - Service report.pdf');
+  assert.equal(certs.complianceFileName(cert),'18 River Street Maclean - Compliance certificate.pdf');
+  assert.match(text,/\/F2 16 Tf/);
+  assert.match(text,/18 River Street, Maclean NSW 2463/);
   const start=text.match(/startxref\n(\d+)/);
   assert.equal(text.slice(+start[1],+start[1]+4),'xref');
 });
@@ -438,7 +441,7 @@ test('one worksheet and one agent pack download without another agency or a tena
   const forms={life:lifeForm,old:archivedForm,rw:otherForm,open:{agent:'Lifestyle Maclean/Yamba',done:false,date:'2026-12-01',alarms:1,al:[alarm()]}};
   const one=certs.buildOneWorksheet(life,lifeForm,'12 345 678 901');
   const text=certs.pdfText(one.bytes);
-  assert.equal(one.name,'CCSA-2026-08-12-18-River-Street.pdf');
+  assert.equal(one.name,'18 River Street Maclean - Worksheet.pdf');
   assert.match(text,/^%PDF-1\.4/);
   assert.match(text,/\/Count 2/);
   assert.equal((text.match(/strike:smoke/g)||[]).length,4);
@@ -515,4 +518,50 @@ test('a day PDF prints one copy of a property and leaves the stored jobs alone',
     {date:'2026-08-12'}
   );
   assert.deepEqual(pair.worksheets.map(function(item){return item.id}),['b']);
+});
+
+test('compliance certificates group by the full agency name for a date range',function(){
+  const yn={comply:'Yes',located:'Yes',button:'Yes',affixed:'Yes'};
+  function alarm(){return {room:'Hallway',power:['240v'],sensor:['Photo-Electric'],yn:yn}}
+  function done(addr,agent,date){
+    return {done:true,date:date,agent:agent,agentSet:true,addr:addr,tech:'Adam Westerman',alarms:1,al:[alarm()]};
+  }
+  const jobs=[
+    {id:'rw',agent:'RWY',addr:'12 Example St, Yamba NSW 2464',street:'12 Example St',town:'Yamba',contact:'Jane Tenant',p1:'0400 111 222'},
+    {id:'life',agent:'Lifestyle',addr:'4 Sample St, Yamba NSW 2464',street:'4 Sample St',town:'Yamba',contact:'Pat Sample',p1:'0412 000 111'},
+    {id:'rh',agent:'R&H',addr:'9 Other St, Maclean NSW 2463',street:'9 Other St',town:'Maclean'},
+    {id:'old',agent:'Lifestyle',addr:'2 Earlier St, Yamba NSW 2464',street:'2 Earlier St',town:'Yamba'},
+    {id:'open',agent:'RWY',addr:'8 Unfinished St, Yamba NSW 2464',street:'8 Unfinished St',town:'Yamba'}
+  ];
+  const forms={
+    rw:done(jobs[0].addr,'RWY','2026-12-11'),
+    life:done(jobs[1].addr,'Lifestyle','2026-12-11'),
+    rh:done(jobs[2].addr,'R&H','2026-12-12'),
+    old:done(jobs[3].addr,'Lifestyle','2026-11-01'),
+    open:{done:false,date:'2026-12-11',agent:'RWY',addr:jobs[4].addr,alarms:1,al:[alarm()]}
+  };
+  const before=JSON.stringify({jobs:jobs,forms:forms});
+  const day=certs.agencyBoard(jobs,forms,{from:'2026-12-11',to:'2026-12-11'});
+  assert.equal(day.groups.filter(function(g){return g.name==='Ray White Maclean/Yamba'})[0].count,1);
+  assert.equal(day.groups.filter(function(g){return g.name==='Lifestyle Maclean/Yamba'})[0].count,1);
+  assert.equal(day.groups.filter(function(g){return g.name==='Raine & Horne Maclean/Yamba'})[0].count,0);
+  assert.equal(day.groups.some(function(g){return g.name==='RWY'||g.name==='R&H'||g.name==='Lifestyle'}),false);
+  const range=certs.agencyBoard(jobs,forms,{from:'2026-12-12',to:'2026-12-11'});
+  const rh=range.groups.filter(function(g){return g.id==='rh'})[0];
+  assert.equal(rh.count,1);
+  assert.equal(rh.file,'Raine & Horne Maclean Yamba 2026-12-11 to 2026-12-12 - Compliance certificates.pdf');
+  assert.equal(range.groups.filter(function(g){return g.id==='lifestyle'})[0].count,1);
+  assert.equal(range.groups.filter(function(g){return g.id==='rwm'})[0].count,1);
+  const packed=certs.buildAgentFiles(jobs,forms,{agency:'rwm',from:'2026-12-11',to:'2026-12-12',label:'Ray White Maclean/Yamba'});
+  const text=certs.pdfText(packed.certificateBytes);
+  assert.match(text,/12 Example St, Yamba NSW 2464/);
+  assert.match(text,/\/F2 16 Tf/);
+  assert.equal(text.includes('4 Sample St'),false);
+  assert.equal(text.includes('Jane Tenant'),false);
+  assert.equal(text.includes('0400 111 222'),false);
+  assert.equal(/\bHW\b/.test(text),false);
+  assert.equal(JSON.stringify({jobs:jobs,forms:forms}),before);
+  const html=require('fs').readFileSync('index.html','utf8');
+  assert.match(html,/id="agencycerts">Certificates by agency/);
+  assert.match(html,/agencyBoard/);
 });

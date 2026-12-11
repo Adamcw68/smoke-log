@@ -75,6 +75,8 @@ textarea.t{min-height:88px}
 .reportline{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
 .reportlabel{font-weight:800;text-decoration:underline;letter-spacing:.03em}
 .reportaddr{font-weight:700}
+.certaddr{font-size:22px;font-weight:800;line-height:1.25;margin:14px 0 0;color:#111}
+.fn{font-weight:800;overflow-wrap:anywhere;margin:4px 0}
 .reportside{width:180px;flex:none}
 .reportsideitem{margin:0 0 10px}
 .reportsideitem span{display:block;color:#666;font-size:11px}

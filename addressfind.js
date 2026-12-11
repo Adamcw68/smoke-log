@@ -169,5 +169,37 @@
     const chosen=new Set(order);
     return list.filter(function(job){return chosen.has(job)});
   }
-  return {canon:canon,matches:matches,jobFields:jobFields,searchJobs:searchJobs,addressLines:addressLines,canonicalJobId:canonicalJobId,propertyKey:propertyKey,dedupeDayJobs:dedupeDayJobs};
+  /* A download name Adam can read. Slashes and other filename marks are removed.
+     State and postcode are left off so the street and suburb stay easy to see. */
+  function fileSafe(v){
+    return String(v||'').replace(/[\\:*?"<>|\u0000-\u001f]+/g,' ').replace(/\//g,'-').replace(/\s+/g,' ').trim();
+  }
+  function fileLabel(input){
+    input=input||{};
+    const addr=fileSafe(input.address||input.addr||'');
+    let line='';
+    if(addr){
+      line=addr.replace(/,?\s*(NSW|QLD|VIC|SA|WA|TAS|NT|ACT)\b\s*\d{0,4}\s*$/i,'').replace(/,/g,' ');
+      line=fileSafe(line);
+    }
+    if(!line){
+      const street=fileSafe(input.street);
+      const town=fileSafe(input.town);
+      line=street;
+      if(town&&line.toLowerCase().indexOf(town.toLowerCase())<0)line=(line+' '+town).trim();
+      if(!line)line=town;
+    }
+    return (line||'Property').slice(0,90);
+  }
+  function downloadName(input,kind){
+    const labels={
+      worksheet:'Worksheet',
+      worksheets:'Worksheets',
+      compliance:'Compliance certificate',
+      certificates:'Compliance certificates',
+      report:'Service report'
+    };
+    return fileLabel(input)+' - '+(labels[kind]||labels.worksheet)+'.pdf';
+  }
+  return {canon:canon,matches:matches,jobFields:jobFields,searchJobs:searchJobs,addressLines:addressLines,canonicalJobId:canonicalJobId,propertyKey:propertyKey,dedupeDayJobs:dedupeDayJobs,fileLabel:fileLabel,downloadName:downloadName};
 });

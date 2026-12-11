@@ -32,6 +32,10 @@
     const row=REASONS.filter(function(item){return item.id===id})[0];
     return row?row.label:'';
   }
+  /* Change of tenancy is an off-annual reason. There is no tenant to call. */
+  function isChangeOfTenancy(form){
+    return kindOf(form)===OFF&&reasonId(form)==='tenancy';
+  }
   function describe(form){
     const kind=kindOf(form);
     if(kind!==OFF)return {kind:ANNUAL,reason:'',label:'Annual service',line:''};
@@ -149,6 +153,7 @@
     kindOf:kindOf,
     reasonId:reasonId,
     reasonLabel:reasonLabel,
+    isChangeOfTenancy:isChangeOfTenancy,
     describe:describe,
     resetsCompliance:resetsCompliance,
     copyAlarm:copyAlarm,

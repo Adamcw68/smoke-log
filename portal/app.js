@@ -174,7 +174,8 @@
     const list=(session.certificates||[]).filter(function(c){return matches(c.address,c.ident)}).sort(function(a,b){return a.date<b.date?1:-1});
     if(!list.length)return '<p class="empty">No certificates yet.</p>';
     return list.map(function(c){
-      return '<article class="card"><div class="pills"><span class="pill '+(c.result==='fail'?'fail':'ok')+'">'+esc(data().resultLabel(c.result))+'</span></div><h2>'+esc(c.address)+'</h2><p class="meta">'+esc(data().prettyDate(c.date))+' · '+esc(c.agencyCode)+'</p><div class="actions"><button type="button" data-certificate="'+esc(c.id)+'">View</button><button type="button" data-download="'+esc(c.id)+'">Download PDF</button></div></article>';
+      const file=window.CCSACertificate?CCSACertificate.fileName(c):'';
+      return '<article class="card"><div class="pills"><span class="pill '+(c.result==='fail'?'fail':'ok')+'">'+esc(data().resultLabel(c.result))+'</span></div><h2>'+esc(c.address)+'</h2><p class="fn">'+esc(file)+'</p><p class="meta">'+esc(data().prettyDate(c.date))+' · '+esc(c.agencyCode)+'</p><div class="actions"><button type="button" data-certificate="'+esc(c.id)+'">View</button><button type="button" data-download="'+esc(c.id)+'">Download PDF</button></div></article>';
     }).join('');
   }
   function byNewest(list,field){
@@ -194,7 +195,8 @@
     const complyCards=certs.map(function(c){
       const model=window.CCSACertificate?CCSACertificate.complianceModel(c,{due:prop.due}):null;
       const until=model&&model.validUntil?'Valid until '+model.validUntil:'Not recorded as compliant';
-      return '<article class="card"><h3>Compliance certificate · '+esc(data().prettyDate(c.date))+'</h3><p class="meta">'+esc(until)+'</p><div class="actions"><button type="button" data-compliance="'+esc(c.id)+'">Download PDF</button></div></article>';
+      const file=window.CCSACertificate?CCSACertificate.complianceFileName(c):'';
+      return '<article class="card"><h3>Compliance certificate · '+esc(data().prettyDate(c.date))+'</h3><p class="meta">'+esc(until)+'</p><p class="fn">'+esc(file)+'</p><div class="actions"><button type="button" data-compliance="'+esc(c.id)+'">Download PDF</button></div></article>';
     }).join('')||'<p class="empty">No compliance certificate yet.</p>';
     const invoiceCards=invoices.map(function(row){
       const status=inv?inv.displayStatus(row,session.today):row.status;
@@ -239,7 +241,8 @@
     }).join('');
     const laws=model.laws.map(function(law){return '<li>'+esc(law)+'</li>'}).join('');
     const lead=model.compliant?model.complianceLead:model.failLead;
-    return '<button type="button" class="back" data-tab="certificates">Back</button><article class="report" id="certificate"><header class="reporthead"><img class="reportlogo" src="../icon-192.png" alt=""><div><div class="reporttitle">'+esc(model.title)+'</div><div class="reportbrand">'+esc(model.brand)+'</div><div class="reportphone">'+esc(model.phone)+'</div></div></header><div class="reporttop"><div><div>'+esc(model.attention)+'</div>'+model.postal.map(function(line){return '<div>'+esc(line)+'</div>'}).join('')+'</div><div>Report Date: <b>'+esc(model.reportDate||'')+'</b></div>'+(model.validUntil?'<div id="validuntil">Valid until: <b>'+esc(model.validUntil)+'</b></div>':'')+'</div><div class="reportdetail"><div class="reportmain"><div class="reportline"><span class="reportlabel">SERVICE DETAILS</span><span class="reportaddr">'+esc(model.serviceAddress)+'</span></div><div class="complybox">'+(model.compliant?'<span class="tick" aria-hidden="true">✓</span>':'')+'<div><p>'+esc(lead)+'</p><ul>'+laws+'</ul><p>'+esc(model.batteryNote)+'</p></div></div></div><div class="reportside">'+side+'</div></div><table class="reporttable"><thead><tr><th>Product Description</th><th>Location</th><th>Expiry Date</th><th>Action</th><th>Reason</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5">No alarms were recorded.</td></tr>')+'</tbody></table><p class="legend">'+esc(model.legend)+'</p><p class="foot">'+esc(model.footer)+'</p><div class="actions"><button type="button" class="pri" data-download="'+esc(cert.id)+'">Download PDF</button></div></article>';
+    const file=CCSACertificate.fileName?CCSACertificate.fileName(cert):'';
+    return '<button type="button" class="back" data-tab="certificates">Back</button><article class="report" id="certificate"><header class="reporthead"><img class="reportlogo" src="../icon-192.png" alt=""><div><div class="reporttitle">'+esc(model.title)+'</div><div class="reportbrand">'+esc(model.brand)+'</div><div class="reportphone">'+esc(model.phone)+'</div></div></header><h2 class="certaddr" id="certaddr">'+esc(model.serviceAddress)+'</h2><div class="reporttop"><div><div>'+esc(model.attention)+'</div>'+model.postal.map(function(line){return '<div>'+esc(line)+'</div>'}).join('')+'</div><div>Report Date: <b>'+esc(model.reportDate||'')+'</b></div>'+(model.validUntil?'<div id="validuntil">Valid until: <b>'+esc(model.validUntil)+'</b></div>':'')+'</div><div class="reportdetail"><div class="reportmain"><div class="reportline"><span class="reportlabel">SERVICE DETAILS</span><span class="reportaddr">'+esc(model.serviceAddress)+'</span></div><div class="complybox">'+(model.compliant?'<span class="tick" aria-hidden="true">✓</span>':'')+'<div><p>'+esc(lead)+'</p><ul>'+laws+'</ul><p>'+esc(model.batteryNote)+'</p></div></div></div><div class="reportside">'+side+'</div></div><table class="reporttable"><thead><tr><th>Product Description</th><th>Location</th><th>Expiry Date</th><th>Action</th><th>Reason</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5">No alarms were recorded.</td></tr>')+'</tbody></table><p class="legend">'+esc(model.legend)+'</p><p class="foot">'+esc(model.footer)+'</p><p class="fn" id="dlname">'+esc(file)+'</p><div class="actions"><button type="button" class="pri" data-download="'+esc(cert.id)+'">Download PDF</button></div></article>';
   }
   function invoiceRows(){
     const inv=window.CCSAInvoice;
