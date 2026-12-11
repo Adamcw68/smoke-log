@@ -333,6 +333,148 @@ test('a holiday note fills house, one storey and five beds and ignores 211/2031'
   assert.equal(out.alarms[0].expiry||'','');
   assert.equal(out.changed,true);
 });
+test('a replace-by date is not another alarm, and a real alarm label still is',function(){
+  const phrases=[
+    '1. Tested, sound tested and cleaned lithium photoelectric smoke alarm located hallway, passed 10yr battery, Replace alarm 11/2031.',
+    '1. Tested hallway smoke alarm. alarm 7/2029',
+    '1. Tested hallway smoke alarm. alarm 12-2034',
+    '1. Tested hallway smoke alarm. replace alarm by 7/2029'
+  ];
+  phrases.forEach(function(text){
+    const out=jr.applyAlarmInventory(emptyForm({alarms:1}),text,{nowYear:2026,sheetCount:1});
+    assert.equal(out.alarmCount,1,text);
+    assert.equal(out.recognised,1,text);
+    assert.ok(out.alarms.length<7,text);
+    assert.equal(out.alarms[10],undefined,text);
+  });
+  const dated=jr.applyAlarmInventory(emptyForm({alarms:2}),'Alarm 1 hallway lithium\nAlarm 2 lounge\nReplace alarm 11/2031.\nalarm 7/2029\nalarm 12-2034\nreplace alarm by 7/2029',{nowYear:2026,sheetCount:2});
+  assert.equal(dated.alarmCount,2);
+  assert.equal(dated.recognised,2);
+  assert.equal(dated.alarms.length,2);
+  assert.equal(dated.alarms[0].room,'Hallway');
+  assert.equal(dated.alarms[1].room,'Lounge');
+  const labelled=jr.applyAlarmInventory(emptyForm({alarms:1}),'Alarm 3 hallway',{nowYear:2026});
+  assert.equal(labelled.recognised,1);
+  assert.equal(labelled.alarms[2].room,'Hallway');
+  assert.equal(labelled.alarmCount,3);
+  const sentence=jr.applyAlarmInventory(emptyForm({alarms:1}),phrases[0],{nowYear:2026,sheetCount:1});
+  assert.equal(sentence.alarms[0].room,'Hallway');
+  assert.equal(sentence.alarms[0].expiry,'11/2031');
+  const byDate=jr.applyAlarmInventory(emptyForm({alarms:1}),phrases[3],{nowYear:2026,sheetCount:1});
+  assert.equal(byDate.alarms[0].expiry,'07/2029');
+});
+test('a count lowered by hand stays down when the calendar is read again',function(){
+  const padded=[];
+  for(let i=0;i<11;i++){
+    padded.push(i<2
+      ?{room:i?'Lounge':'Hallway',power:['Lithium'],sensor:['Photo-Electric'],expiry:'11/2032',yn:{cleaned:'Yes'},photos:['photo-'+i],isNew:false,newAns:'',calRef:''}
+      :{room:'',power:[],sensor:[],expiry:'',yn:{},photos:[],isNew:false,newAns:'',calRef:i===10?'alarm 11/2031.':''});
+  }
+  const dateNote='1. Tested, sound tested and cleaned lithium photoelectric smoke alarm located hallway, passed 10yr battery, Replace alarm 11/2031.';
+  const manual=emptyForm({alarms:2,alarmsManual:true,al:padded,comments:'Gate code works',photos:['job-photo']});
+  const before=JSON.parse(JSON.stringify(manual));
+  const kept=jr.applyAlarmInventory(manual,dateNote+'\nAlarm 3 laundry',{nowYear:2026,sheetCount:2,sheetExpiry:[]});
+  assert.equal(kept.alarmCount,2);
+  assert.equal(kept.alarms.length,11);
+  assert.deepEqual(kept.alarms[0].photos,['photo-0']);
+  assert.deepEqual(kept.alarms[1].photos,['photo-1']);
+  assert.equal(kept.alarms[2].room,'Laundry');
+  assert.deepEqual(manual,before);
+  const open=emptyForm({alarms:11,al:JSON.parse(JSON.stringify(padded)),comments:'Gate code works\n\nCalendar alarm text:\nalarm 11/2031.',photos:['job-photo']});
+  const lowered=jr.applyAlarmInventory(open,dateNote,{nowYear:2026,sheetCount:2,sheetExpiry:[]});
+  assert.equal(lowered.alarmCount,2);
+  assert.equal(lowered.alarms.length,11);
+  assert.deepEqual(lowered.alarms[0].photos,['photo-0']);
+  assert.equal(lowered.alarms[10].calRef,'alarm 11/2031.');
+  const third=jr.applyAlarmInventory(emptyForm({alarms:11,al:JSON.parse(JSON.stringify(padded))}),dateNote+'\nAlarm 3 laundry',{nowYear:2026,sheetCount:2,sheetExpiry:[]});
+  assert.equal(third.alarmCount,3);
+  assert.equal(third.alarms.length,11);
+  assert.equal(third.alarms[2].room,'Laundry');
+});
+function padAlarms(n,real){
+  const al=[];
+  for(let i=0;i<n;i++){
+    al.push(i<real
+      ?{room:i?'Lounge':'Hallway',expiry:'11/2032',power:['Lithium'],sensor:[],yn:{},photos:['alarm-photo-'+i],isNew:false,newAns:'',calRef:''}
+      :{room:'',expiry:'',power:[],sensor:[],yn:{},photos:[],isNew:false,newAns:'',calRef:i===10?'alarm 11/2031.':''});
+  }
+  return al;
+}
+test('repair lowers an inflated count, keeps every row, and does not run twice',function(){
+  const jobs=[
+    {id:'bad',alarms:2,exp:['11/2032','11/2032']},
+    {id:'sheet',alarms:6,exp:[]},
+    {id:'expOnly',alarms:null,exp:['01/2028','02/2028','03/2028','04/2028']},
+    {id:'photo',alarms:2,exp:[]},
+    {id:'ok',alarms:2,exp:[]},
+    {id:'mixed',alarms:2,exp:[]}
+  ];
+  const photoRow=padAlarms(11,2);
+  photoRow[8]={room:'',expiry:'',power:[],sensor:[],yn:{},photos:['kept-photo'],isNew:false,newAns:'',calRef:''};
+  const forms={
+    bad:{alarms:11,comments:'Hallway checked.\n\nCalendar alarm text:\nalarm 11/2031.',photos:['job-photo'],al:padAlarms(11,2),pdfNote:'leave-me'},
+    sheet:{alarms:11,comments:'Calendar alarm text:\nalarm 7/2029\nalarm 12-2034\nalarm 11.2035.',photos:[],al:padAlarms(11,2)},
+    expOnly:{alarms:11,comments:'',photos:[],al:[{expiry:'01/2028',yn:{},photos:[],power:[],sensor:[]},{expiry:'02/2028',yn:{},photos:[],power:[],sensor:[]},{expiry:'03/2028',yn:{},photos:[],power:[],sensor:[]},{expiry:'04/2028',yn:{},photos:[],power:[],sensor:[]}]},
+    photo:{alarms:11,comments:'',photos:['job-photo'],al:photoRow},
+    ok:{alarms:2,comments:'Keep me',photos:['stay'],al:padAlarms(2,2)},
+    mixed:{alarms:11,comments:'Calendar alarm text:\nalarm 11/2031.\nsee underside',photos:[],al:padAlarms(11,2)},
+    emptyHigh:{alarms:9,comments:'',photos:[],al:[{yn:{},photos:[],power:[],sensor:[],expiry:''}]}
+  };
+  const once=jr.repairAlarmCounts(forms,jobs.concat([{id:'emptyHigh',alarms:null,exp:[]}]));
+  assert.deepEqual(once.changed.slice().sort(),['bad','emptyHigh','expOnly','mixed','photo','sheet']);
+  assert.equal(once.forms.bad.alarms,2);
+  assert.equal(once.forms.bad.al.length,11);
+  assert.deepEqual(once.forms.bad.al[0].photos,['alarm-photo-0']);
+  assert.deepEqual(once.forms.bad.al[1].photos,['alarm-photo-1']);
+  assert.deepEqual(once.forms.bad.photos,['job-photo']);
+  assert.equal(once.forms.bad.pdfNote,'leave-me');
+  assert.equal(once.forms.bad.comments,'Hallway checked.');
+  assert.equal(once.forms.sheet.alarms,6);
+  assert.equal(once.forms.sheet.comments,'');
+  assert.equal(once.forms.sheet.al.length,11);
+  assert.equal(once.forms.expOnly.alarms,4);
+  assert.equal(once.forms.expOnly.al.length,4);
+  assert.equal(once.forms.expOnly.al[3].expiry,'04/2028');
+  assert.equal(once.forms.photo.alarms,9);
+  assert.equal(once.forms.photo.al.length,11);
+  assert.deepEqual(once.forms.photo.al[8].photos,['kept-photo']);
+  assert.equal(once.forms.photo.al[10].calRef,'alarm 11/2031.');
+  assert.equal(once.forms.ok,forms.ok);
+  assert.equal(once.forms.mixed.alarms,2);
+  assert.equal(once.forms.mixed.al.length,11);
+  assert.match(once.forms.mixed.comments,/see underside/);
+  assert.match(once.forms.mixed.comments,/Calendar alarm text:/);
+  assert.equal(once.forms.emptyHigh.alarms,1);
+  assert.equal(once.forms.emptyHigh.al.length,1);
+  const twice=jr.repairAlarmCounts(once.forms,jobs.concat([{id:'emptyHigh',alarms:null,exp:[]}]));
+  assert.deepEqual(twice.changed,[]);
+  assert.equal(twice.forms.bad.alarms,2);
+  assert.equal(twice.forms.bad.comments,'Hallway checked.');
+  assert.equal(twice.forms.bad.al.length,11);
+  assert.equal(forms.bad.alarms,11);
+  assert.match(forms.bad.comments,/Calendar alarm text:/);
+});
+test('the worksheet update keeps a hand-set count and the repair runs through the normal save',function(){
+  const html=fs.readFileSync(require('node:path').join(__dirname,'index.html'),'utf8');
+  const start=html.indexOf('async function updateJobFromCalendar');
+  const fn=html.slice(start,html.indexOf('async function gcalJSON',start));
+  const sync=html.slice(html.indexOf('function applyCalendar'),html.indexOf('function visitOf'));
+  assert.match(fn,/spreadsheetAlarmCount\(j\)/);
+  assert.match(sync,/spreadsheetAlarmCount\(j\)/);
+  assert.match(fn,/if\(!f\.alarmsManual\)f\.alarms=inv\.alarmCount/);
+  assert.match(sync,/if\(!sheet\.alarmsManual\)sheet\.alarms=inv\.alarmCount/);
+  assert.match(html,/f\.alarmsManual=true/);
+  const repairAt=html.indexOf('function repairInflatedAlarms');
+  const repair=html.slice(repairAt,html.indexOf('function render()',repairAt));
+  assert.match(repair,/repairAlarmCounts\(FORMS,JOBS\)/);
+  assert.match(repair,/save\(LS\.forms,FORMS\)/);
+  assert.match(html,/const ALARM_REPAIR_KEY='ccsa\.alarmRepair\.v1'/);
+  assert.match(repair,/alarmRepair='2\.71\.0'/);
+  assert.match(html,/repairInflatedAlarms\(\)/);
+  assert.equal(jr.spreadsheetAlarmCount({alarms:2,exp:['01/2028','02/2028','03/2028']}),2);
+  assert.equal(jr.spreadsheetAlarmCount({alarms:null,exp:['01/2028','02/2028']}),2);
+  assert.doesNotMatch(fs.readFileSync(require('node:path').join(__dirname,'firestore.rules'),'utf8'),/alarmRepair|alarmsManual/);
+});
 test('a sheet expiry on a blank alarm does not block the calendar date, a typed one does',function(){
   const blank=emptyForm({al:[{expiry:'01/2020',room:'',power:[],sensor:[],yn:{},newAns:'',isNew:false,photos:['keep']}]});
   const filled=jr.applyAlarmInventory(blank,'A1 240v photo entryway rep 2/2030',{nowYear:2026,sheetExpiry:['01/2020']});
