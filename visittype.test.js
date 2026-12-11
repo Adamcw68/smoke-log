@@ -90,3 +90,28 @@ test('the worksheet, service report and invoice name the off-annual visit',funct
   assert.equal(inv.suggestLines(annualForm(),prices)[0].description,'Annual smoke alarm and compliance service');
   assert.equal(inv.defaultSettings().prices.offAnnual,0);
 });
+
+test('a change of tenancy visit keeps stored contact details and does not treat them as required',function(){
+  const source=job();
+  const before=JSON.stringify(source);
+  assert.equal(visit.isChangeOfTenancy(annualForm()),false);
+  assert.equal(visit.isChangeOfTenancy(Object.assign({},annualForm(),{visitKind:'off',visitReason:'callout'})),false);
+  assert.equal(visit.isChangeOfTenancy({}),false);
+  const made=visit.offAnnualVisit(source,annualForm(),{today:'2026-12-11',priorDue:'2027-08-12',reason:'tenancy',stamp:'cot1'});
+  assert.equal(JSON.stringify(source),before);
+  assert.equal(source.contact,'Jane Tenant');
+  assert.equal(source.p1,'0400 111 222');
+  assert.equal(made.job.contact,'Jane Tenant');
+  assert.equal(made.job.p1,'0400 111 222');
+  assert.equal(visit.isChangeOfTenancy(made.form),true);
+  assert.equal(visit.describe(made.form).line,'Off-annual service · Change of tenancy');
+  assert.equal(made.form.comments,'');
+  const cert=portal.localCertificate(made.job,Object.assign({},made.form,{done:true,al:[passAlarm()]}));
+  assert.equal(JSON.stringify(cert).includes('Jane Tenant'),false);
+  assert.equal(JSON.stringify(cert).includes('0400 111 222'),false);
+  const html=require('fs').readFileSync('index.html','utf8');
+  assert.match(html,/isChangeOfTenancy/);
+  assert.match(html,/id="cotnote"/);
+  assert.match(html,/id="visitnotes"/);
+  assert.match(html,/cotVisit\(f\)\?\[\]/);
+});

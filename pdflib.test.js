@@ -64,14 +64,14 @@ test('service day uses the worksheet date, otherwise Sydney time',function(){
   assert.equal(pdf.addDays('2026-04-05',-1),'2026-04-04');
 });
 
-test('filenames are the service date and street, with no time',function(){
+test('filenames are the address, with no time',function(){
   const a=job({id:'a',street:'1 Sample St'});
   const b=job({id:'b',street:'1 Sample St',order:2});
   const c=job({id:'c',street:'9 Other Rd',addr:'9 Other Rd, Yamba NSW 2464',order:3});
   const name=pdf.pdfFileName([a,b,c],b,'2026-11-08',function(){return '2026-11-08'});
-  assert.equal(name,'2026-11-08_1-Sample-St-2.pdf');
-  assert.equal(pdf.pdfFileName([a,b,c],a,'2026-11-08',function(){return '2026-11-08'}),'2026-11-08_1-Sample-St.pdf');
-  assert.equal(pdf.pdfFileName([a,b,c],c,'2026-11-08',function(){return '2026-11-08'}),'2026-11-08_9-Other-Rd.pdf');
+  assert.equal(name,'1 Sample St Yamba - Worksheet 2.pdf');
+  assert.equal(pdf.pdfFileName([a,b,c],a,'2026-11-08',function(){return '2026-11-08'}),'1 Sample St Yamba - Worksheet.pdf');
+  assert.equal(pdf.pdfFileName([a,b,c],c,'2026-11-08',function(){return '2026-11-08'}),'9 Other Rd Yamba - Worksheet.pdf');
   assert.equal(pdf.fileBase('1 Sample St','1 Sample St, Yamba','2026-11-08T09:30:00'),'2026-11-08_1-Sample-St');
   assert.doesNotMatch(name,/\d{2}:\d{2}/);
   assert.equal(pdf.DEFAULT_TECH,'Adam Westerman');

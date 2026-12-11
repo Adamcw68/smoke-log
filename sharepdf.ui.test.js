@@ -234,7 +234,7 @@ test('shared single-job and day PDFs contain worksheet pages only',{timeout:2400
       housePhoto:await photoLen('withphoto|job|sample')
     };
   });
-  assert.equal(single.name,'2026-11-13_9-Synthetic-St.pdf');
+  assert.equal(single.name,'9 Synthetic St Yamba - Worksheet.pdf');
   assert.equal(single.sharePages,2);
   assert.equal(single.dlPages,2);
   assert.equal(single.keptPages,3);
@@ -320,7 +320,7 @@ test('shared single-job and day PDFs contain worksheet pages only',{timeout:2400
     try{await plainDoc.destroy()}catch(e){}
     return {files:described,combined,unzipped,cardPages:cardInfo.pages,cardText:cardInfo.text,keptPages,plainPages};
   });
-  assert.deepEqual(day.files.map(f=>f.name),['2026-11-13_9-Synthetic-St.pdf','2026-11-13_10-Synthetic-St.pdf']);
+  assert.deepEqual(day.files.map(f=>f.name),['9 Synthetic St Yamba - Worksheet.pdf','10 Synthetic St Yamba - Worksheet.pdf']);
   assert.deepEqual(day.files.map(f=>f.pages),[2,2]);
   day.files.forEach(f=>{
     assert.deepEqual(f.kinds,['worksheet','worksheet']);
@@ -340,7 +340,7 @@ test('shared single-job and day PDFs contain worksheet pages only',{timeout:2400
   assert.doesNotMatch(day.combined.text,/Left out/);
   const dayShots=writePngs('shared-day',day.combined.pngs);
   assert.equal(dayShots.length,4);
-  assert.deepEqual(day.unzipped.map(e=>e.name),['2026-11-13_9-Synthetic-St.pdf','2026-11-13_10-Synthetic-St.pdf']);
+  assert.deepEqual(day.unzipped.map(e=>e.name),['9 Synthetic St Yamba - Worksheet.pdf','10 Synthetic St Yamba - Worksheet.pdf']);
   assert.deepEqual(day.unzipped.map(e=>e.pages),[2,2]);
   day.unzipped.forEach(e=>{
     assert.doesNotMatch(e.text,/Photo page/);

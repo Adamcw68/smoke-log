@@ -164,3 +164,12 @@ test('the same property collapses and a different street number does not',functi
   assert.equal(JSON.stringify(jobs),before);
   assert.equal(jobs.length,3);
 });
+
+test('a download name uses the street and suburb and drops unsafe characters',function(){
+  assert.equal(find.downloadName({address:'12 Example St, Yamba NSW 2464'},'worksheet'),'12 Example St Yamba - Worksheet.pdf');
+  assert.equal(find.downloadName({address:'18 River Street, Maclean NSW 2463'},'compliance'),'18 River Street Maclean - Compliance certificate.pdf');
+  assert.equal(find.fileLabel({address:'8/5 Beach St, Yamba NSW 2464'}),'8-5 Beach St Yamba');
+  assert.equal(find.fileLabel({street:'12 Example St',town:'Yamba'}),'12 Example St Yamba');
+  assert.equal(find.downloadName({address:'Unit 2, 4 "Quote" St, Yamba NSW 2464'},'report'),'Unit 2 4 Quote St Yamba - Service report.pdf');
+  assert.doesNotMatch(find.downloadName({address:'12 Example St, Yamba NSW 2464'},'worksheet'),/NSW|2464|[:*?"<>|]/);
+});

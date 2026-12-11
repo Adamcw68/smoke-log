@@ -62,19 +62,28 @@
     const short=String(street||addr||'job').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'');
     return d+'_'+(short||'job');
   }
-  /* Walk the job list in its current order. The name is the service date plus the street, with no time. */
+  function labelApi(){
+    if(typeof CCSAAddress!=='undefined'&&CCSAAddress.fileLabel)return CCSAAddress;
+    if(typeof require==='function'){try{return require('./addressfind.js')}catch(e){return null}}
+    return null;
+  }
+  function worksheetLabel(job){
+    const api=labelApi();
+    if(api&&api.fileLabel)return api.fileLabel({street:job&&job.street,town:job&&job.town,address:job&&(job.addr||job.address)});
+    return String((job&&(job.street||job.addr))||'Property');
+  }
+  /* Walk the job list in its current order. The name is the address, with no time.
+     A later job at the same address gets a number so the two files do not overwrite. */
   function pdfFileName(jobs,job,date,dateOf){
-    dateOf=dateOf||function(){return ''};
-    const b=fileBase(job&&(job.street||job.addr),job&&job.addr,date);
+    const base=worksheetLabel(job)+' - Worksheet';
     let n=0;
     const list=jobs||[];
     for(let i=0;i<list.length;i++){
       const x=list[i];
-      const d=x&&job&&x.id===job.id?date:dateOf(x);
-      if(fileBase(x&&(x.street||x.addr),x&&x.addr,d)===b)n++;
+      if(worksheetLabel(x)+' - Worksheet'===base)n++;
       if(x&&job&&x.id===job.id)break;
     }
-    return b+(n>1?'-'+n:'')+'.pdf';
+    return base+(n>1?' '+n:'')+'.pdf';
   }
   function alarmStamp(a){
     a=a||{};
@@ -269,7 +278,7 @@
     });
   }
   function zipName(name){
-    const n=String(name||'file.pdf').replace(/[^A-Za-z0-9._-]+/g,'-').replace(/^-+|-+$/g,'');
+    const n=String(name||'file.pdf').replace(/[\\:*?"<>|\u0000-\u001f]+/g,' ').replace(/\//g,'-').replace(/\s+/g,' ').trim();
     return n||'file.pdf';
   }
   const CRC=(function(){

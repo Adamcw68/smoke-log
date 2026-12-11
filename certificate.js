@@ -188,10 +188,13 @@
       footer:'Tenant names, phone numbers and email addresses are not on this report.'
     };
   }
+  function namedFile(source,kind){
+    const api=addressApi();
+    if(api&&api.downloadName)return api.downloadName(source,kind);
+    return (kind==='compliance'?'Compliance certificate':kind==='report'?'Service report':'Worksheet')+'.pdf';
+  }
   function fileName(cert){
-    const day=(cert&&cert.date)||'undated';
-    const street=String((cert&&cert.address)||'property').split(',')[0].replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'');
-    return 'CCSA-'+day+'-'+(street||'property')+'.pdf';
+    return namedFile({address:cert&&cert.address,street:cert&&cert.street,town:cert&&cert.town},'report');
   }
   function Doc(){
     this.ops=[];
@@ -281,6 +284,13 @@
     const view=viewModel(cert,mode);
     const doc=new Doc();
     doc.header(false,view.title);
+    if(view.serviceAddress){
+      wrap(view.serviceAddress,16,PAGE_W-72,true).forEach(function(line){
+        doc.text('F2',16,36,doc.top,line,INK);
+        doc.top+=20;
+      });
+      doc.top+=6;
+    }
     const dateY=doc.top;
     doc.text('F1',9,360,dateY,'Report Date: '+(view.reportDate||''),INK);
     if(view.validUntil)doc.text('F1',9,360,dateY+12,'Valid until: '+view.validUntil,INK);
@@ -465,7 +475,7 @@
     return buildPdf(drawCompliance(cert||{},extra||{}));
   }
   function complianceFileName(cert){
-    return 'CCSA-compliance-'+fileName(cert||{});
+    return namedFile({address:cert&&cert.address,street:cert&&cert.street,town:cert&&cert.town},'compliance');
   }
   function isoDate(value){
     const s=String(value||'').slice(0,10);
@@ -581,9 +591,35 @@
     return slug||'job';
   }
   function oneFileName(job,form){
-    const day=jobDay(job,form)||'undated';
-    const street=fileSlug((job&&job.street)||(form&&form.addr)||(job&&job.addr)||'worksheet');
-    return 'CCSA-'+day+'-'+street+'.pdf';
+    return namedFile({
+      street:job&&job.street,
+      town:job&&job.town,
+      address:(form&&form.addr)||(job&&job.addr)||(job&&job.address)||''
+    },'worksheet');
+  }
+  function rangeOf(options){
+    options=options||{};
+    let from=isoDate(options.from||'');
+    let to=isoDate(options.to||'');
+    if(!from&&options.date)from=isoDate(options.date);
+    if(!to&&options.date)to=from;
+    if(from&&to&&to<from){const swap=from;from=to;to=swap}
+    return {from:from,to:to};
+  }
+  function inRange(day,range){
+    if(!range.from&&!range.to)return true;
+    if(!day)return false;
+    if(range.from&&day<range.from)return false;
+    if(range.to&&day>range.to)return false;
+    return true;
+  }
+  function groupFileName(label,range){
+    const place=namedFile({address:String(label||'').replace(/\//g,' ')},'certificates').replace(/ - Compliance certificates\.pdf$/,'');
+    let when='';
+    if(range.from&&range.to&&range.from!==range.to)when=' '+range.from+' to '+range.to;
+    else if(range.from||range.to)when=' '+(range.from||range.to);
+    const safe=String(place+when).replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim();
+    return (safe||'Agency')+' - Compliance certificates.pdf';
   }
   function agentFileName(label){
     const slug=fileSlug(label||'agent');
@@ -1055,12 +1091,50 @@
   }
   function agentPlan(jobs,forms,options){
     options=Object.assign({},options||{});
+    const range=rangeOf(options);
     delete options.date;
-    const plan=printPlan(jobs,forms,options);
+    delete options.from;
+    delete options.to;
+    const source=(range.from||range.to)?(jobs||[]).filter(function(job){
+      return inRange(jobDay(job,(forms||{})[job.id]),range);
+    }):jobs;
+    const plan=printPlan(source,forms,options);
     const names=agentFileName(options.label||options.agency||'agent');
+    plan.from=range.from;
+    plan.to=range.to;
     plan.worksheetFile=names.worksheetFile;
-    plan.certificateFile=names.certificateFile;
+    plan.certificateFile=(range.from||range.to)?groupFileName(options.label||options.agency||'Agency',range):names.certificateFile;
     return plan;
+  }
+  /* RWY and RWM are the one Ray White Maclean/Yamba record. Names stay in full. */
+  function agencyBoard(jobs,forms,options){
+    const range=rangeOf(options);
+    const data=dataApi();
+    const known=data&&data.agencies?data.agencies():[];
+    const source=(jobs||[]).filter(function(job){
+      return inRange(jobDay(job,(forms||{})[job.id]),range);
+    });
+    const seen={};
+    function row(id,name){
+      const plan=printPlan(source,forms,{agency:id});
+      return {id:id,name:name,count:plan.certificateCount,file:groupFileName(name,range)};
+    }
+    const groups=[];
+    ['rwm','rh','lifestyle'].forEach(function(id){
+      const found=known.filter(function(a){return a.id===id})[0];
+      if(!found)return;
+      seen[id]=true;
+      groups.push(row(id,found.name));
+    });
+    known.forEach(function(a){
+      if(seen[a.id])return;
+      const item=row(a.id,a.name);
+      if(item.count)groups.push(item);
+    });
+    const owned=row('private','Private Owner');
+    if(owned.count)groups.push(owned);
+    const total=groups.reduce(function(n,g){return n+g.count},0);
+    return {from:range.from,to:range.to,groups:groups,total:total};
   }
   function buildOneWorksheet(job,form,abn){
     const pages=drawWorksheet(job||{},form||{},abn);
@@ -1094,5 +1168,5 @@
     return s;
   }
 
-  return {viewModel:viewModel,complianceModel:complianceModel,fileName:fileName,complianceFileName:complianceFileName,calendarDay:calendarDay,jobDay:jobDay,jobFinished:jobFinished,completionPatch:completionPatch,dayFileName:dayFileName,dayPlan:dayPlan,buildDayFiles:buildDayFiles,buildOneWorksheet:buildOneWorksheet,agentPlan:agentPlan,buildAgentFiles:buildAgentFiles,buildCertificatePdf:buildCertificatePdf,buildCompliancePdf:buildCompliancePdf,buildPdf:buildPdf,pdfText:pdfText};
+  return {viewModel:viewModel,complianceModel:complianceModel,fileName:fileName,complianceFileName:complianceFileName,calendarDay:calendarDay,jobDay:jobDay,jobFinished:jobFinished,completionPatch:completionPatch,dayFileName:dayFileName,dayPlan:dayPlan,buildDayFiles:buildDayFiles,buildOneWorksheet:buildOneWorksheet,agentPlan:agentPlan,agencyBoard:agencyBoard,buildAgentFiles:buildAgentFiles,buildCertificatePdf:buildCertificatePdf,buildCompliancePdf:buildCompliancePdf,buildPdf:buildPdf,pdfText:pdfText};
 });

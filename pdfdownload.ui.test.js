@@ -46,7 +46,7 @@ test('a job card and the worksheet can download one PDF, and an agent pack lists
     const one=CCSACertificate.buildOneWorksheet(JOBS[0],FORMS.life,'');
     return {name:one.name,pdf:String.fromCharCode.apply(null,one.bytes.slice(0,8)),button:document.querySelector('[data-pdf="life"]').textContent,bar:document.querySelector('#agentpdf').textContent};
   });
-  assert.equal(made.name,'CCSA-2026-08-12-18-River-Street.pdf');
+  assert.equal(made.name,'18 River Street Maclean - Worksheet.pdf');
   assert.equal(made.pdf,'%PDF-1.4');
   assert.equal(made.button,'Download PDF');
   assert.equal(made.bar,'PDFs by agent');
@@ -68,5 +68,5 @@ test('a job card and the worksheet can download one PDF, and an agent pack lists
     const j=JOBS.find(x=>x.id==='old');
     return CCSACertificate.buildOneWorksheet(j,FORMS.old,'').name;
   });
-  assert.match(fromCard,/4-Beach-Street/);
+  assert.match(fromCard,/4 Beach Street Yamba - Worksheet\.pdf/);
 });

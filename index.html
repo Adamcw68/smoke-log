@@ -25,6 +25,9 @@ main{padding:10px 10px 130px;max-width:720px;margin:0 auto}
 .daygate .gbox{max-height:92vh;overflow:auto}
 .daygate label{display:block;margin:10px 0 4px;font-weight:700}
 .daygate .t{width:100%}
+.agencyrow{border-top:1px solid var(--line);padding:10px 0}
+.agencyrow h3{margin:0 0 4px;font-size:17px}
+.agencyrow .btn{margin-top:6px}
 .dayskip{margin:8px 0 12px;padding-left:18px}
 .dayskip li{margin:6px 0}
 .dayskip a{color:#9B1116;font-weight:800}
@@ -70,14 +73,15 @@ textarea.t{min-height:96px}
 .step{display:flex;align-items:center;gap:8px}
 .step button{width:50px;height:48px;border-radius:10px;border:2px solid var(--ink);background:#fff;font-size:24px;font-weight:800;color:var(--ink)}
 .step output{min-width:44px;text-align:center;font-size:22px;font-weight:800}
-.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:3px solid var(--brand);padding:8px 10px max(8px,env(safe-area-inset-bottom));display:flex;gap:8px;z-index:6}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:3px solid var(--brand);padding:8px 10px max(8px,env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:8px;z-index:6}
+.bar .fn{flex:1 0 100%;margin:0;font-size:14px}
 .empty{text-align:center;color:var(--mut);padding:30px 16px}
 .empty img{width:96px}
 .note{font-size:14px;color:var(--mut)}
 .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:20px;font-size:15px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 .toast.show{opacity:.96}
 .pdfbox{text-align:center}
-.pdfbox .fn{font-weight:800;word-break:break-all;margin:6px 0 12px}
+.pdfbox .fn{font-weight:800;overflow-wrap:anywhere;margin:6px 0 12px}
 .pdfbox img{width:100%;border:1px solid var(--line);border-radius:6px;margin-top:10px;background:#fff}
 .stack{display:flex;flex-direction:column;gap:10px}
 .bar:empty{display:none}
@@ -208,6 +212,8 @@ body.snk .toast{bottom:calc(160px + env(safe-area-inset-bottom))}
 .svcreport .reportmain{flex:1;min-width:0}
 .svcreport .reportlabel{font-weight:800;text-decoration:underline}
 .svcreport .reportaddr{font-weight:700}
+.svcreport .certaddr,.certaddr{font-size:22px;font-weight:800;line-height:1.25;margin:14px 0 0;color:#111}
+.fn{font-weight:800;overflow-wrap:anywhere}
 .svcreport .reportside{width:180px;flex:none}
 .svcreport .reportsideitem{margin:0 0 10px}
 .svcreport .reportsideitem span{display:block;color:#666;font-size:11px}
@@ -346,7 +352,7 @@ body.modal{overflow:hidden}
 .libcard{background:#fff;border-radius:14px;padding:12px;margin:0 0 10px;box-shadow:0 1px 3px rgba(0,0,0,.08);border-left:6px solid var(--bad)}
 .libcard.in{border-left-color:var(--ok)}
 .libcard .addr{font-weight:800;font-size:18px}
-.libcard .fn{font-weight:800;word-break:break-all;margin:4px 0}
+.libcard .fn{font-weight:800;overflow-wrap:anywhere;margin:4px 0}
 .libcard .row{flex-wrap:wrap}
 .libcard .row .btn,.libcard .row a{flex:1 1 42%}
 .libcard>.btn{width:100%;margin-top:8px}
@@ -435,7 +441,7 @@ parse_Primary(n.content)}catch(l){}a="/EncryptionInfo";n=Qe.find(e,a);if(!n||!n.
 <script src="calpush.js"></script><script src="alarmedit.js"></script><script src="labelread.js"></script><script src="addressfind.js"></script><script src="sheetfill.js"></script><script src="jobrefresh.js"></script><script src="gsignin.js"></script><script src="calpick.js"></script><script src="pdflib.js"></script><script src="transfer.js"></script><script src="firebase-config.js"></script><script src="livesync.js"></script><script src="visittype.js"></script><script src="portaldata.js"></script><script src="certificate.js"></script><script src="invoice.js"></script><script src="requests.js"></script><script src="portaladmin.js"></script>
 <script>'use strict';
 /* Clarence Coast Smoke Alarms – on-site worksheet app. All job data stays on this device (localStorage + IndexedDB for photos). */
-const APP_VERSION='2.69.0 (20261210)';
+const APP_VERSION='2.70.0 (20261211)';
 /* Live Google Calendar sync. Paste an OAuth *Web* client id below. Leave it empty to keep file import only — the app still runs.
    Google Cloud Console: enable the Calendar API, then create an OAuth client (type Web application).
    Authorized JavaScript origins must include the GitHub Pages origin, https://adamcw68.github.io
@@ -1706,6 +1712,33 @@ function openAgentPdf(){
   $('#agentws').onclick=()=>download('worksheets');
   $('#agentcc').onclick=()=>download('certificates');
   paintAgentPdf()}
+function paintAgencyCerts(){
+  if(!window.CCSACertificate||!CCSACertificate.agencyBoard)return;
+  const from=($('#agencyfrom')&&$('#agencyfrom').value)||'';
+  const to=($('#agencyto')&&$('#agencyto').value)||'';
+  const board=CCSACertificate.agencyBoard(JOBS,FORMS,{from:from,to:to});
+  const box=$('#agencygroups');
+  if(!box)return;
+  const total=$('#agencytotal');
+  if(total)total.textContent=board.total+' compliance certificate'+(board.total===1?'':'s')+' in this range.';
+  box.innerHTML=board.groups.map(g=>`<article class="agencyrow" data-agency="${esc(g.id)}"><h3>${esc(g.name)}</h3><p class="meta">${g.count} compliance certificate${g.count===1?'':'s'}</p><p class="fn">${esc(g.file)}</p><button type="button" class="btn pri" data-agencydl="${esc(g.id)}" ${g.count?'':'disabled'}>Download certificates PDF</button></article>`).join('')||'<p class="empty">No compliance certificates in this range.</p>';
+  box.querySelectorAll('[data-agencydl]').forEach(b=>b.onclick=()=>{
+    const group=board.groups.filter(g=>g.id===b.dataset.agencydl)[0];
+    if(!group||!group.count)return;
+    const plan=CCSACertificate.buildAgentFiles(JOBS,FORMS,{agency:group.id,from:from,to:to,label:group.name,abn:dayAbn()});
+    saveDayFile(plan.certificateBytes,group.file);
+  });
+}
+function openAgencyCerts(){
+  const old=document.getElementById('agencygate');if(old)old.remove();
+  const today=todayISO();
+  const g=document.createElement('div');g.id='agencygate';g.className='gate daygate';g.setAttribute('role','dialog');g.setAttribute('aria-modal','true');g.setAttribute('aria-labelledby','agencytitle');
+  g.innerHTML=`<div class="gbox"><h2 id="agencytitle">Certificates by agency</h2><p>Compliance certificates for invoicing, grouped by agency. Each agency is written in full. One PDF per agency. The agency portal still shows each agency only its own properties.</p><label for="agencyfrom">From</label><input class="t" id="agencyfrom" type="date" value="${today}"><label for="agencyto">To</label><input class="t" id="agencyto" type="date" value="${today}"><p id="agencytotal"></p><div id="agencygroups"></div><div class="stack"><button type="button" class="btn" id="agencyclose">Close</button></div></div>`;
+  document.body.appendChild(g);
+  ['agencyfrom','agencyto'].forEach(id=>{const el=$('#'+id);if(el)el.oninput=el.onchange=paintAgencyCerts});
+  $('#agencyclose').onclick=()=>g.remove();
+  g.onclick=e=>{if(e.target===g)g.remove()};
+  paintAgencyCerts()}
 function renderList(){
   clearHead();$('#ttl').textContent='Jobs';$('#hbtn').textContent='Load sheet';$('#hbtn').className='';$('#hbtn').onclick=()=>{IMPMODE='add';$('#file').click()};
   const m=$('main');m.onclick=m.oninput=m.onchange=null; // drop job-form delegates
@@ -1720,7 +1753,7 @@ function renderList(){
   const list=visibleJobs();const nd=act.filter(done).length,hasRoute=JOBS.some(j=>j.order!=null||(j.svc&&!isNaN(Date.parse(j.svc)))),pg=dayProgress();
   m.innerHTML=`${hostingBannerHTML()}${syncHTML()}${portalHTML()}${libEntry()}<div class="prog" id="prog"><div class="pt"><b>${pg.label}: ${pg.n} of ${pg.of}</b> archived/done</div><div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="${pg.of}" aria-valuenow="${pg.n}"><i style="width:${pg.of?Math.round(100*pg.n/pg.of):0}%"></i></div></div>
   <form class="tools" id="qform" role="search"><input id="q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Search address, agent, contact…" aria-label="Search for address" value="${esc(UI.q)}"><select id="sort" aria-label="Sort"><option value="route">${calSort?'Calendar order':hasRoute?'Route order':'Sheet order'}</option>${calSort?'':`<option value="date">Date</option><option value="town">Town</option><option value="source">Source sheet</option>`}</select></form>
-  <div class="row" style="margin-top:0"><button type="button" class="btn" id="dayopen">Day PDF</button><button type="button" class="btn" id="agentpdf">PDFs by agent</button></div>
+  <div class="row" style="margin-top:0"><button type="button" class="btn" id="dayopen">Day PDF</button><button type="button" class="btn" id="agentpdf">PDFs by agent</button><button type="button" class="btn" id="agencycerts">Certificates by agency</button></div>
   ${searching?'<p class="note" id="qnote">Search includes to-do, completed and archived jobs. Each card keeps its Archived or Done label.</p>':''}
   <div class="jobfilt"><div class="seg" role="tablist" aria-label="Show to-do or completed jobs">${[['all','All '+act.length],['todo','To do '+(act.length-nd)],['done','Done '+nd],['arch','Archived ('+na+')']].map(([k,t])=>`<button type="button" data-f="${k}" role="tab" aria-selected="${UI.filter===k}" class="t-${k} ${UI.filter===k?'on':''}">${t}</button>`).join('')}</div></div>
   ${calBarHTML()}
@@ -1736,6 +1769,7 @@ function renderList(){
   $('#sort').onchange=e=>{UI.sort=e.target.value;save(LS.ui,UI);renderList()};
   if($('#dayopen'))$('#dayopen').onclick=openDayPdf;
   if($('#agentpdf'))$('#agentpdf').onclick=openAgentPdf;
+  if($('#agencycerts'))$('#agencycerts').onclick=openAgencyCerts;
   bindCalendarControls();
   bindCalEntries(m);bindLibEntry();
   if($('#srcf'))$('#srcf').onchange=e=>{UI.src=e.target.value==='*'?null:e.target.value;save(LS.ui,UI);renderList()};
@@ -1790,14 +1824,41 @@ function card(j){
   const maps='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(j.addr);
   const slot=[j.order!=null?'#'+j.order:'',when?pad2(when.getHours())+':'+pad2(when.getMinutes()):''].filter(Boolean).join(' · ');
   const day=when&&String(j.svc).slice(0,10)!==todayISO()?when.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'}):(!when&&j.due?'Due '+fmtDMY(j.due):'');
+  const cot=cotVisit(f);
   return `<div class="swp ${ar?'r':''}"><div class="card st-${st}" data-id="${esc(j.id)}" data-status="${st}">
-  <div class="chiprow">${slot?`<span class="badge slot">${slot}</span>`:''}<span class="badge sb sb-${st}">${ST[st]}${ar?' '+hhmm(j.arch):''}</span>${j.section?`<span class="badge ${j.section==='Holiday'?'hol':'perm'}">${j.section==='Holiday'?'🏖️ ':''}${esc(j.section)}</span>`:''}${ar&&done?'<span class="badge sb sb-done">✓ Done</span>':''}${j.notReady?'<span class="badge due" data-visit="waiting">Not ready</span>':j.visit==='tenant'?'<span class="badge visit-home" data-visit="tenant">Tenant home</span>':j.visit==='keys'?'<span class="badge visit-keys" data-visit="keys">Get keys</span>':''}${f&&f.visitKind==='off'?'<span class="badge due">Off-annual</span>':''}${(done||ar)&&j.calPush?(j.calPush.ok?'<span class="badge sb sb-done">Basil on calendar</span>':j.calPush.pending?'<span class="badge due">Calendar not updated</span>':''):''}${due?'<span class="badge due">⚠️ Replace due</span>':''}${nn?`<span class="badge newb">🆕 ${nn} NEW</span>`:''}${pc?`<span class="badge">📷 ${pc}</span>`:''}${day?`<span class="badge">${day}</span>`:''}</div>
+  <div class="chiprow">${slot?`<span class="badge slot">${slot}</span>`:''}<span class="badge sb sb-${st}">${ST[st]}${ar?' '+hhmm(j.arch):''}</span>${j.section?`<span class="badge ${j.section==='Holiday'?'hol':'perm'}">${j.section==='Holiday'?'🏖️ ':''}${esc(j.section)}</span>`:''}${ar&&done?'<span class="badge sb sb-done">✓ Done</span>':''}${j.notReady?'<span class="badge due" data-visit="waiting">Not ready</span>':j.visit==='tenant'?'<span class="badge visit-home" data-visit="tenant">Tenant home</span>':j.visit==='keys'?'<span class="badge visit-keys" data-visit="keys">Get keys</span>':''}${cot?'<span class="badge due">Change of tenancy</span>':(f&&f.visitKind==='off'?'<span class="badge due">Off-annual</span>':'')}${(done||ar)&&j.calPush?(j.calPush.ok?'<span class="badge sb sb-done">Basil on calendar</span>':j.calPush.pending?'<span class="badge due">Calendar not updated</span>':''):''}${due?'<span class="badge due">⚠️ Replace due</span>':''}${nn?`<span class="badge newb">🆕 ${nn} NEW</span>`:''}${pc?`<span class="badge">📷 ${pc}</span>`:''}${day?`<span class="badge">${day}</span>`:''}</div>
   <div class="addr">${esc(j.addr)}</div>
   <div class="meta">${esc(j.agent)}${j.ident?' · '+esc(j.ident):''}</div>${j.src?`<div class="srctag" title="Source spreadsheet">📄 ${esc(j.src)}</div>`:''}
-  <div class="meta">👤 ${esc(j.contact||'—')} · 🔔 ${j.alarms??'?'} alarm${j.alarms==1?'':'s'} · 🪜 ${esc(j.ladder||'—')}</div>
-  <div class="row">${tel.map(phoneLink).join('')||'<button disabled>No phone</button>'}<a href="${maps}" target="_blank" rel="noopener">🗺️ Map</a></div>
+  <div class="meta">${cot?'Change of tenancy':`👤 ${esc(j.contact||'—')}`} · 🔔 ${j.alarms??'?'} alarm${j.alarms==1?'':'s'} · 🪜 ${esc(j.ladder||'—')}</div>
+  ${cot&&f&&f.comments?`<div class="note">${esc(f.comments)}</div>`:''}
+  <p class="fn">${esc(worksheetFileName(j,f))}</p>
+  <div class="row">${cot?'':(tel.map(phoneLink).join('')||'<button disabled>No phone</button>')}<a href="${maps}" target="_blank" rel="noopener">🗺️ Map</a></div>
   <div class="row act"><a class="pri wide" href="#job/${encodeURIComponent(j.id)}">📝 Worksheet</a>${ar?`<button data-restore="${esc(j.id)}" class="unarch">↩️ Unarchive</button>`:`<button data-done="${esc(j.id)}" class="${done?'':'good'}">${done?'Undo done':'✓ Done'}</button><button data-arch="${esc(j.id)}" class="archbtn" aria-label="Archive job">📥 Archive</button>`}</div>
   <div class="row"><button type="button" data-pdf="${esc(j.id)}">Download PDF</button><button type="button" data-offvisit="${esc(j.id)}">Add off-annual visit</button></div></div></div>`;
+}
+function cotVisit(f){return !!(window.CCSAVisit&&CCSAVisit.isChangeOfTenancy&&CCSAVisit.isChangeOfTenancy(f))}
+function worksheetFileName(j,f){
+  if(window.CCSAAddress&&CCSAAddress.downloadName)return CCSAAddress.downloadName({street:j&&j.street,town:j&&j.town,address:(f&&f.addr)||(j&&j.addr)},'worksheet');
+  return 'Worksheet.pdf';
+}
+function whoHTML(j,f){
+  const map=`<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(j.addr||'')}" target="_blank" rel="noopener">🗺️ Map</a>`;
+  const badge=j.section?`<span class="badge ${j.section==='Holiday'?'hol':'perm'}">${esc(j.section)}</span>`:'';
+  if(cotVisit(f))return `<div id="jobwho"><div class="meta">${badge}</div><p class="note" id="cotline">Change of tenancy. No tenant name or phone is needed.</p><div class="row">${map}</div></div>`;
+  const tel=[j.p1,j.p2].filter(Boolean);
+  return `<div id="jobwho"><div class="meta">${badge}👤 ${esc(j.contact||'—')} ${j.directions?'· '+esc(j.directions):''}</div><div class="row">${tel.map(phoneLink).join('')}${map}</div></div>`;
+}
+function paintCot(j,f){
+  const who=document.getElementById('jobwho');
+  if(who)who.outerHTML=whoHTML(j,f);
+  const title=document.getElementById('notesh');
+  if(title)title.textContent=cotVisit(f)?'Notes for this visit':'Notes / comments';
+  const ta=document.getElementById('visitnotes');
+  if(ta)ta.placeholder=cotVisit(f)?'Notes for this visit. No tenant name or phone.':'Printed in the Notes area on page 2';
+  const note=document.getElementById('cotnote');
+  if(note)note.hidden=!cotVisit(f);
+  const sheet=document.getElementById('sheetnotes');
+  if(sheet)sheet.hidden=cotVisit(f)||sheet.getAttribute('data-has')!=='1';
 }
 function visitBoxHTML(f){
   f=f||{};
@@ -1949,7 +2010,8 @@ function serviceReportHTML(model){
   const laws=model.laws.map(law=>`<li>${esc(law)}</li>`).join('');
   const lead=model.compliant?model.complianceLead:model.failLead;
   const pdfId=model.hideInspector?'ccpdf':'svpdf';
-  return `<article class="svcreport" id="${model.hideInspector?'compliance':'certificate'}"><header class="reporthead"><img class="reportlogo" src="icon-192.png" alt=""><div><div class="reporttitle">${esc(model.title)}</div><div class="reportbrand">${esc(model.brand)}</div><div class="reportphone">${esc(model.phone)}</div></div></header><div class="reporttop"><div>${esc(model.attention)}</div><div>Report Date: <b>${esc(model.reportDate||'')}</b></div>${model.validUntil?`<div id="validuntil">Valid until: <b>${esc(model.validUntil)}</b></div>`:''}</div><div class="reportdetail"><div class="reportmain"><div><span class="reportlabel">SERVICE DETAILS</span> <span class="reportaddr">${esc(model.serviceAddress)}</span></div><div class="complybox">${model.compliant?'<span class="tick" aria-hidden="true">✓</span>':''}<div><p>${esc(lead)}</p><ul>${laws}</ul><p>${esc(model.batteryNote)}</p></div></div></div><div class="reportside">${side}</div></div><table><thead><tr><th>Product Description</th><th>Location</th><th>Expiry Date</th><th>Action</th><th>Reason</th></tr></thead><tbody>${rows||'<tr><td colspan="5">No alarms were recorded.</td></tr>'}</tbody></table><p class="legend">${esc(model.legend)}</p><p class="foot">${esc(model.footer)}</p><div class="row"><button type="button" class="btn pri" id="${pdfId}">Download PDF</button></div></article>`}
+  const fileLabel=window.CCSAAddress&&CCSAAddress.downloadName?CCSAAddress.downloadName({address:model.serviceAddress},model.hideInspector?'compliance':'report'):'';
+  return `<article class="svcreport" id="${model.hideInspector?'compliance':'certificate'}"><header class="reporthead"><img class="reportlogo" src="icon-192.png" alt=""><div><div class="reporttitle">${esc(model.title)}</div><div class="reportbrand">${esc(model.brand)}</div><div class="reportphone">${esc(model.phone)}</div></div></header><h2 class="certaddr" id="certaddr">${esc(model.serviceAddress)}</h2><div class="reporttop"><div>${esc(model.attention)}</div><div>Report Date: <b>${esc(model.reportDate||'')}</b></div>${model.validUntil?`<div id="validuntil">Valid until: <b>${esc(model.validUntil)}</b></div>`:''}</div><div class="reportdetail"><div class="reportmain"><div><span class="reportlabel">SERVICE DETAILS</span> <span class="reportaddr">${esc(model.serviceAddress)}</span></div><div class="complybox">${model.compliant?'<span class="tick" aria-hidden="true">✓</span>':''}<div><p>${esc(lead)}</p><ul>${laws}</ul><p>${esc(model.batteryNote)}</p></div></div></div><div class="reportside">${side}</div></div><table><thead><tr><th>Product Description</th><th>Location</th><th>Expiry Date</th><th>Action</th><th>Reason</th></tr></thead><tbody>${rows||'<tr><td colspan="5">No alarms were recorded.</td></tr>'}</tbody></table><p class="legend">${esc(model.legend)}</p><p class="foot">${esc(model.footer)}</p><p class="fn" id="dlname">${esc(fileLabel)}</p><div class="row"><button type="button" class="btn pri" id="${pdfId}">Download PDF</button></div></article>`}
 function renderServiceReport(id){
   const j=JOBS.find(x=>x.id===id),cert=j?serviceCert(j):null;
   clearHead();$('#ttl').textContent='Service report';$('#hbtn').textContent='‹ Job';$('#hbtn').className='back';$('#hbtn').onclick=()=>{location.hash='#job/'+encodeURIComponent(id)};
@@ -1968,15 +2030,13 @@ function renderJob(id){
   const j=JOBS.find(x=>x.id===id);if(!j){location.hash='';return}
   const f=formFor(j);ARCH_VIEW=isArch(j);touch(id);
   paintHead(j);$('#hbtn').textContent=DAY_PDF?'‹ Day PDF':'‹ Jobs';$('#hbtn').className='back';$('#hbtn').onclick=()=>{if(DAY_PDF)reopenDayPdf();else location.hash=''};
-  const tel=[j.p1,j.p2].filter(Boolean);
   $('main').innerHTML=`
   ${DAY_PDF?`<div class="cwarn" id="dayreturn"><span>Day PDF ${esc(fmtDMY(DAY_PDF.date)||'')}. Change this worksheet, then regenerate.</span><button type="button" class="btn" id="dayback">Regenerate Day PDF</button></div>`:''}
   ${isArch(j)?`<div class="archban"><span>📥 Archived ${hhmm(j.arch)} – hidden from the job list</span><button type="button" class="unarch big" id="jrest">↩️ Unarchive</button></div>${archivedPhotoGallery(f)}`:''}
   <div class="joblead" id="joblead">${jobAddressInner(j)}</div>
   <section class="f"><h2>Job</h2>
-   <div class="meta">${j.section?`<span class="badge ${j.section==='Holiday'?'hol':'perm'}">${esc(j.section)}</span>`:''}👤 ${esc(j.contact||'—')} ${j.directions?'· '+esc(j.directions):''}</div>
-   ${j.notes||j.ic?`<div class="note" style="margin-top:6px">Sheet notes: ${esc([j.ic,j.notes].filter(Boolean).join(' · '))}${j.last?' · last service '+fmtDMY(j.last):''}</div>`:''}
-   <div class="row">${tel.map(phoneLink).join('')}<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(j.addr)}" target="_blank" rel="noopener">🗺️ Map</a></div>
+   ${whoHTML(j,f)}
+   <div class="note" id="sheetnotes" data-has="${(j.notes||j.ic)?'1':'0'}" style="margin-top:6px" ${cotVisit(f)||!(j.notes||j.ic)?'hidden':''}>Sheet notes: ${esc([j.ic,j.notes].filter(Boolean).join(' · '))}${j.last?' · last service '+fmtDMY(j.last):''}</div>
    <label class="l">Property identifier</label>${inp('ident',f.ident,'e.g. unit/complex name')}
    <label class="l" for="agent">Agent</label>${agentSelect(f.agent)}
    <label class="l">Tenancy</label><div class="chips" data-tenancy="1" role="group" aria-label="Tenancy">${['Permanent','Holiday'].map(o=>`<button type="button" data-v="${o}" class="${(f.tenancy||'')===o?'on':''}">${o}</button>`).join('')}</div><p class="note" id="tenancy-note">Holiday or permanent let. This is separate from house, unit, or other building type.</p>
@@ -2005,12 +2065,13 @@ function renderJob(id){
    <div id="alarms">${f.al.slice(0,f.alarms).map(alarmHTML).join('')}</div>
   </section>
   <section class="f"><h2>Job photos</h2>${photoBox('job','Property / overall photos',ARCH_VIEW)}<p class="note">Photos are compressed on the phone and added as extra pages after the worksheet. Archiving keeps them.</p></section>
-  <section class="f"><h2>Notes / comments</h2><textarea class="t" data-path="comments" placeholder="Printed in the Notes area on page 2">${esc(f.comments)}</textarea>
+  <section class="f" id="jobnotes"><h2 id="notesh">${cotVisit(f)?'Notes for this visit':'Notes / comments'}</h2><textarea class="t" id="visitnotes" data-path="comments" placeholder="${cotVisit(f)?'Notes for this visit. No tenant name or phone.':'Printed in the Notes area on page 2'}">${esc(f.comments)}</textarea>
+   <p class="note" id="cotnote" ${cotVisit(f)?'':'hidden'}>These notes are for the visit. A tenant name, phone or email is not required, and those details stay off the compliance certificate.</p>
    <p class="note">Alarms 4 and up are printed in Notes automatically (the template has 3 alarm boxes).</p>
    <label class="tog">Job done<input type="checkbox" data-path="done" ${f.done?'checked':''}></label>
    <section id="svcreport"><h2>Service report</h2><p class="note">${serviceCert(j)?'For the agency. Tenant names, phone numbers and email addresses are not on it.':'The service report is available once this job is marked done.'}</p>${serviceCert(j)?`<div class="row"><button type="button" class="btn" id="svopen">View service report</button><button type="button" class="btn pri" id="svdown">Download PDF</button>${complianceOffer(j)?'<button type="button" class="btn" id="ccopen">Compliance certificate</button>':''}</div>`:''}</section>
    <div class="donepr" id="donepr" hidden><b>✓ Done – archive this job?</b><div class="row"><button type="button" class="good" id="dpa">📥 Archive</button><button type="button" id="dpn">Not now</button></div></div></section>`;
-  $('#bar').innerHTML=`<button class="btn dark" id="gen">📄 Make PDF</button><button class="btn" id="jpdf">Download PDF</button>${isArch(j)?'<button class="btn unarch" id="jarch">↩️ Unarchive</button>':'<button class="btn" id="jarch">📥 Archive</button>'}`;
+  $('#bar').innerHTML=`<p class="fn" id="jpdfname">${esc(worksheetFileName(j,f))}</p><button class="btn dark" id="gen">📄 Make PDF</button><button class="btn" id="jpdf">Download PDF</button>${isArch(j)?'<button class="btn unarch" id="jarch">↩️ Unarchive</button>':'<button class="btn" id="jarch">📥 Archive</button>'}`;
   $('#gen').onclick=()=>cleanGate(j,f,'make PDF',()=>{location.hash='#pdf/'+encodeURIComponent(id)});
   $('#jpdf').onclick=()=>downloadJobPdf(j.id);
   const restoreHere=()=>{setArch([id],false);renderJob(id);snack('Unarchived – back in the job list','Undo',()=>{setArch([id],true);if(CURJOB===id&&location.hash.startsWith('#job/'))renderJob(id)})};
@@ -2063,8 +2124,8 @@ function bindForm(j,f){
     const b=e.target.closest('button');if(!b||!b.parentElement||!m.contains(b))return;
     if(b.dataset.qslot){QSEL[j.id]=b.dataset.qslot;paintQuick(f);return}
     if(b.parentElement.dataset.tenancy){const next=f.tenancy===b.dataset.v?'':b.dataset.v;f.tenancy=next;f.tenancySet=true;j.section=next;save(LS.jobs,JOBS);b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===next));touch(j.id);save(LS.forms,FORMS);return}
-    if(b.parentElement.dataset.visitkind){f.visitKind=b.dataset.v==='off'?'off':'annual';b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));const box=$('#visitoff');if(box)box.hidden=f.visitKind!=='off';touch(j.id);save(LS.forms,FORMS);return}
-    if(b.parentElement.dataset.visitreason){f.visitReason=b.dataset.v;b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));const other=$('#visitother');if(other)other.hidden=f.visitReason!=='other';touch(j.id);save(LS.forms,FORMS);return}
+    if(b.parentElement.dataset.visitkind){f.visitKind=b.dataset.v==='off'?'off':'annual';if(f.visitKind==='off'&&!f.visitReason)f.visitReason='callout';b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));const box=$('#visitoff');if(box)box.hidden=f.visitKind!=='off';touch(j.id);save(LS.forms,FORMS);paintCot(j,f);return}
+    if(b.parentElement.dataset.visitreason){f.visitReason=b.dataset.v;b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));const other=$('#visitother');if(other)other.hidden=f.visitReason!=='other';touch(j.id);save(LS.forms,FORMS);paintCot(j,f);return}
     if(b.dataset.tmode){techSet(f,b.dataset.tmode);touch(j.id);save(LS.forms,FORMS);paintTech(f);if(b.dataset.tmode==='other'&&!f.techOther){const i=$('#tother');if(i)i.focus()}return}
     if(b.dataset.tpick!=null){techSet(f,'other',b.dataset.tpick);addRecent(f.techOther);touch(j.id);save(LS.forms,FORMS);paintTech(f);return}
     if(b.dataset.ph){openPhoto(j,f,b.dataset.slot,b.dataset.ph);return}
@@ -2156,7 +2217,7 @@ async function buildPDF(j,f){
     const mm=[a.manufacturer,a.model].filter(Boolean).join(' ');if(mm)bits.push(mm);if(a.db)bits.push(a.db+' dB @3m');bits.push('smoke check not used');
     if(a.isNew)bits.push('cleaned N/A (new)');if(isLith(a))bits.push('new battery No');else if(a.yn.battery==='Yes'||a.yn.battery==='No')bits.push('new battery '+a.yn.battery);bits.push('insect spray No');const QA=qsFor(a),ans=QA.filter(([q])=>a.yn[q]);if(ans.length){const no=ans.filter(([q])=>a.yn[q]==='No').map(([,t])=>t);bits.push(no.length?'NO: '+no.join(', '):'all checks Yes'+(ans.length<QA.length?' ('+ans.length+'/'+QA.length+')':''))}
     lines.push('Alarm '+i+': '+(bits.join('; ')||'-'))});
-  const phones=[j.p1,j.p2].map(phoneShown).filter(Boolean);if(phones.length)lines.unshift('Phone: '+phones.join(' / '));
+  const phones=cotVisit(f)?[]:[j.p1,j.p2].map(phoneShown).filter(Boolean);if(phones.length)lines.unshift('Phone: '+phones.join(' / '));
   if(clean(f.comments))lines.push(...f.comments.split(/\n/).map(clean).filter(Boolean));
   if(lines.length)drawNotes(doc,pages,font,lines,report);
   await addPhotoPages(doc,font,f,report);

@@ -203,7 +203,7 @@ test('library groups a Sydney day and shares only saved current PDFs',{timeout:1
   assert.equal(await page.$eval('[data-id="late"]',el=>el.dataset.status),'missing');
   assert.equal(await page.$eval('[data-id="night"]',el=>el.dataset.status),'noworksheet');
   assert.match(await page.$eval('#libhelp',el=>el.textContent),/does not email/);
-  assert.match(await page.$eval('[data-id="ready"] .fn',el=>el.textContent),/2026-11-08_1-Sample-St\.pdf/);
+  assert.match(await page.$eval('[data-id="ready"] .fn',el=>el.textContent),/1 Sample St Yamba - Worksheet\.pdf/);
   assert.doesNotMatch(await page.$eval('[data-id="ready"] .fn',el=>el.textContent),/\d{2}:\d{2}/);
   assert.equal(await page.$eval('#libroot',el=>el.dataset.shareMode),'files');
   await page.screenshot({path:path.join(ART,'pdf_library_mobile.png'),fullPage:true});
@@ -218,7 +218,7 @@ test('library groups a Sydney day and shares only saved current PDFs',{timeout:1
   assert.equal(share.url,null);
   assert.equal(share.text,null);
   assert.equal(share.title,'CCSA worksheets '+DAY);
-  assert.deepEqual(share.files.map(f=>f.name),['2026-11-08_1-Sample-St.pdf','2026-11-08_8-Second-St.pdf']);
+  assert.deepEqual(share.files.map(f=>f.name),['1 Sample St Yamba - Worksheet.pdf','8 Second St Yamba - Worksheet.pdf']);
   assert.deepEqual(share.files[0].head,[0x25,0x50,0x44,0x46]);
   assert.match(await page.$eval('#libmsg',el=>el.textContent),/share sheet finished/);
   assert.equal((await page.evaluate(()=>window.__blobs.filter(b=>b.type==='application/zip').length)),0);
@@ -237,7 +237,7 @@ test('library groups a Sydney day and shares only saved current PDFs',{timeout:1
   await page.click('[data-id="stale"] [data-libopen]');
   await page.waitForSelector('#keptwarn');
   assert.match(await page.$eval('#keptwarn',el=>el.textContent),/not rebuilt/);
-  assert.match(await page.$eval('#keptname',el=>el.textContent),/4-Stale-St\.pdf/);
+  assert.match(await page.$eval('#keptname',el=>el.textContent),/4 Stale St Yamba - Worksheet\.pdf/);
   await page.waitForSelector('#prev img');
   assert.equal(await page.$eval('#ttl',el=>el.textContent),'Saved PDF');
   assert.deepEqual(await checksum(page,'stale'),sumStale);
@@ -287,14 +287,14 @@ test('empty day and unsupported or single-file share use ZIP and combined PDF',{
     const blob=window.__blobs.filter(b=>b.type==='application/zip').pop();
     const entries=CCSAPdf.unzipStore(blob.bytes);
     const ready=await pdfGet('ready');
-    const got=entries.find(e=>e.name==='2026-11-08_1-Sample-St.pdf');
+    const got=entries.find(e=>e.name==='1 Sample St Yamba - Worksheet.pdf');
     const rb=ready.bytes instanceof Uint8Array?ready.bytes:new Uint8Array(ready.bytes);
     let same=!!got&&got.data.length===rb.length;
     if(same){for(let i=0;i<rb.length;i++)if(got.data[i]!==rb[i]){same=false;break}}
     const notes=entries.find(e=>e.name==='day-notes.txt');
     return {names:entries.map(e=>e.name),same:same,hasNotes:!!notes};
   });
-  assert.deepEqual(zipCheck.names,['2026-11-08_1-Sample-St.pdf','2026-11-08_8-Second-St.pdf']);
+  assert.deepEqual(zipCheck.names,['1 Sample St Yamba - Worksheet.pdf','8 Second St Yamba - Worksheet.pdf']);
   assert.equal(zipCheck.same,true);
   assert.equal(zipCheck.hasNotes,false);
   await page.evaluate(()=>{window.__blobs=[]});
@@ -374,7 +374,7 @@ test('worksheet rules stay, photos stay in the saved PDF, and reload keeps them'
   await page.waitForSelector('#keptnote',{timeout:90000});
   assert.match(await page.$eval('#keptnote',el=>el.textContent),/Saved on this phone/);
   const fname=await page.$eval('.fn',el=>el.textContent);
-  assert.equal(fname,'2026-11-08_4-Photo-St.pdf');
+  assert.equal(fname,'4 Photo St Yamba - Worksheet.pdf');
   assert.doesNotMatch(fname,/\d{2}:\d{2}/);
   await page.waitForFunction(()=>{const box=document.querySelector('#prev');return box&&!/Rendering preview/.test(box.textContent)},{timeout:60000});
   const preview=await page.evaluate(async()=>{
@@ -412,7 +412,7 @@ test('worksheet rules stay, photos stay in the saved PDF, and reload keeps them'
   assert.equal(after.cleaned,'Yes');
   assert.equal(after.isNew,true);
   const sw=await page.evaluate(async()=>await (await fetch('sw.js')).text());
-  assert.match(sw,/ccsa-v2\.69\.0-20261210/);
+  assert.match(sw,/ccsa-v2\.70\.0-20261211/);
   assert.match(sw,/pdflib\.js/);
   assert.match(sw,/sheetfill\.js/);
   assertNoAppError(page);
