@@ -584,7 +584,7 @@
   }
   function dayFileName(date){
     const day=isoDate(date)||'undated';
-    return {worksheetFile:'CCSA-worksheets-'+day+'.pdf',certificateFile:'CCSA-certificates-'+day+'.pdf'};
+    return {worksheetFile:'CCSA-worksheets-'+day+'.pdf',certificateFile:'CCSA-certificates-'+day+'.pdf',zipFile:'CCSA-worksheets-'+day+'.zip'};
   }
   function fileSlug(value){
     const slug=String(value||'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48);
@@ -1086,6 +1086,7 @@
     const names=dayFileName(plan.date);
     plan.worksheetFile=names.worksheetFile;
     plan.certificateFile=names.certificateFile;
+    plan.zipFile=names.zipFile;
     plan.omitted=dayOmissions(source,forms,plan);
     return plan;
   }
@@ -1153,6 +1154,41 @@
     plan.certificateBytes=certPages.length?buildPdf(certPages):null;
     return plan;
   }
+  function pdfLib(){
+    if(typeof CCSAPdf!=='undefined'&&CCSAPdf.zipStore)return CCSAPdf;
+    if(typeof require==='function'){try{return require('./pdflib.js')}catch(e){return null}}
+    return null;
+  }
+  function uniquePdfNames(names){
+    const used={};
+    return (names||[]).map(function(name){
+      let n=String(name||'worksheet.pdf');
+      if(!used[n]){used[n]=1;return n}
+      const base=n.replace(/\.pdf$/i,'');
+      let i=2;
+      while(used[base+'-'+i+'.pdf'])i++;
+      n=base+'-'+i+'.pdf';
+      used[n]=1;
+      return n;
+    });
+  }
+  /* One worksheet PDF per property, packed for email. The combined day file is unchanged. */
+  function buildDayZip(jobs,forms,options){
+    options=options||{};
+    const plan=dayPlan(jobs,forms,options);
+    const files=[];
+    (plan.worksheets||[]).forEach(function(item){
+      const pages=drawWorksheet(item.job,item.form,options.abn);
+      const bytes=pages.length?buildPdf(pages):null;
+      if(!bytes)return;
+      files.push({id:item.id,address:item.address,name:oneFileName(item.job,item.form),data:bytes});
+    });
+    const names=uniquePdfNames(files.map(function(file){return file.name}));
+    files.forEach(function(file,i){file.name=names[i]});
+    const lib=pdfLib();
+    const zip=lib?lib.zipStore(files.map(function(file){return {name:file.name,data:file.data}})):null;
+    return {name:plan.zipFile,files:files,zip:zip,count:files.length};
+  }
   function buildDayFiles(jobs,forms,options){
     options=options||{};
     return packPrinted(dayPlan(jobs,forms,options),options.abn);
@@ -1168,5 +1204,5 @@
     return s;
   }
 
-  return {viewModel:viewModel,complianceModel:complianceModel,fileName:fileName,complianceFileName:complianceFileName,calendarDay:calendarDay,jobDay:jobDay,jobFinished:jobFinished,completionPatch:completionPatch,dayFileName:dayFileName,dayPlan:dayPlan,buildDayFiles:buildDayFiles,buildOneWorksheet:buildOneWorksheet,agentPlan:agentPlan,agencyBoard:agencyBoard,buildAgentFiles:buildAgentFiles,buildCertificatePdf:buildCertificatePdf,buildCompliancePdf:buildCompliancePdf,buildPdf:buildPdf,pdfText:pdfText};
+  return {viewModel:viewModel,complianceModel:complianceModel,fileName:fileName,complianceFileName:complianceFileName,calendarDay:calendarDay,jobDay:jobDay,jobFinished:jobFinished,completionPatch:completionPatch,dayFileName:dayFileName,dayPlan:dayPlan,buildDayFiles:buildDayFiles,buildDayZip:buildDayZip,uniquePdfNames:uniquePdfNames,buildOneWorksheet:buildOneWorksheet,agentPlan:agentPlan,agencyBoard:agencyBoard,buildAgentFiles:buildAgentFiles,buildCertificatePdf:buildCertificatePdf,buildCompliancePdf:buildCompliancePdf,buildPdf:buildPdf,pdfText:pdfText};
 });

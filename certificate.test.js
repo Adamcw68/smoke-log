@@ -237,11 +237,72 @@ test('a day export is a worksheets PDF and a separate certificates PDF',function
   assert.match(html,/id="dayws">Download worksheets PDF/);
   assert.match(html,/id="daycc">Download certificates PDF/);
   assert.match(html,/id="dayregen">Regenerate/);
+  assert.match(html,/id="dayzip">Download ZIP for email/);
+  assert.match(html,/buildDayZip/);
   assert.match(html,/data-job=/);
   assert.match(html,/None left out/);
   assert.match(html,/CCSACertificate\.buildDayFiles/);
   assert.equal(html.includes('dayWorksheetPhotos'),false);
   assert.equal(html.includes('Service reports only'),false);
+});
+
+test('a day ZIP has one worksheet PDF per property and unpacks',function(){
+  const pdf=require('./pdflib.js');
+  const passYn={comply:'Yes',located:'Yes',button:'Yes',affixed:'Yes'};
+  const alarm=function(extra){return Object.assign({room:'Hallway',power:['240v'],sensor:['Photo-Electric'],manufacturer:'Brooks',model:'PE123',expiry:'8/2031',yn:passYn},extra||{})};
+  const jobs=[
+    {id:'late',agent:'Ray White Maclean/Yamba',addr:'4 Afternoon Street, Yamba NSW 2464',street:'4 Afternoon Street',svc:'2026-08-12T14:00:00',order:2,row:2,contact:'Jane Tenant',p1:'0400 111 222'},
+    {id:'early',agent:'Lifestyle Maclean/Yamba',addr:'1 Morning Street, Maclean NSW 2463',street:'1 Morning Street',svc:'2026-08-12T09:00:00',order:1,row:1,contact:'Jane Tenant',p1:'0400 111 222'},
+    {id:'early%7Ccopy',agent:'Lifestyle Maclean/Yamba',addr:'1 Morning St, Maclean NSW 2463',street:'1 Morning St',svc:'2026-08-12T09:05:00',order:6,row:6,contact:'Jane Tenant',p1:'0400 111 222'},
+    {id:'open',agent:'Ray White Maclean/Yamba',addr:'8 Unfinished Street, Yamba NSW 2464',street:'8 Unfinished Street',svc:'2026-08-12T10:00:00',order:4,row:4},
+    {id:'other',agent:'Ray White Maclean/Yamba',addr:'2 Other Day Street, Yamba NSW 2464',street:'2 Other Day Street',svc:'2026-08-13T09:00:00',order:1,row:1},
+    {id:'slash',agent:'Ray White Maclean/Yamba',addr:'Unit 2/9 Queen Street, Yamba NSW 2464',street:'Unit 2/9 Queen St / "North"',svc:'2026-08-12T12:00:00',order:3,row:3}
+  ];
+  function done(addr){return {done:true,date:'2026-08-12',agent:'Ray White Maclean/Yamba',agentSet:true,addr:addr,tech:'Adam Westerman',alarms:1,al:[alarm({power:['HW']})]}}
+  const forms={
+    late:done(jobs[0].addr),
+    early:Object.assign(done(jobs[1].addr),{doneAt:'2026-08-12T01:00:00.000Z',rev:1}),
+    'early%7Ccopy':Object.assign(done(jobs[2].addr),{rev:9,updated:'2026-08-12T08:00:00.000Z'}),
+    open:Object.assign(done(jobs[3].addr),{done:false}),
+    other:Object.assign(done(jobs[4].addr),{date:'2026-08-13'}),
+    slash:done(jobs[5].addr)
+  };
+  const combined=certs.buildDayFiles(jobs,forms,{date:'2026-08-12'});
+  assert.match(certs.pdfText(combined.worksheetBytes),/\/Count /);
+  assert.match(certs.pdfText(combined.worksheetBytes),/1 Morning/);
+  assert.match(certs.pdfText(combined.worksheetBytes),/4 Afternoon/);
+  const zip=certs.buildDayZip(jobs,forms,{date:'2026-08-12'});
+  assert.equal(zip.name,'CCSA-worksheets-2026-08-12.zip');
+  assert.equal(zip.count,3);
+  assert.deepEqual(zip.files.map(function(file){return file.id}),['early','slash','late']);
+  zip.files.forEach(function(file){
+    assert.match(file.name,/ - Worksheet\.pdf$/);
+    assert.equal(/[\\:*?"<>|/]/.test(file.name),false);
+    assert.equal(file.data[0],0x25);
+    assert.match(certs.pdfText(file.data),/%PDF-1\.4/);
+    assert.match(certs.pdfText(file.data),/%%EOF/);
+    assert.equal(/\bHW\b/.test(certs.pdfText(file.data)),false);
+    assert.match(certs.pdfText(file.data),/240v|240V/);
+    assert.match(certs.pdfText(file.data),/08\/2031/);
+    assert.match(certs.pdfText(file.data),/12\/08\/2026/);
+    assert.equal(certs.pdfText(file.data).includes('Jane Tenant'),false);
+    assert.equal(certs.pdfText(file.data).includes('0400'),false);
+  });
+  assert.match(zip.files[1].name,/Unit 2-9 Queen Street/);
+  assert.match(certs.pdfText(zip.files[0].data),/1 Morning/);
+  assert.equal(certs.pdfText(zip.files[0].data).includes('4 Afternoon'),false);
+  assert.equal(certs.pdfText(zip.files[0].data).includes('Queen'),false);
+  const entries=pdf.unzipStore(zip.zip);
+  assert.equal(entries.length,3);
+  assert.deepEqual(entries.map(function(entry){return entry.name}),zip.files.map(function(file){return file.name}));
+  entries.forEach(function(entry){
+    assert.equal(entry.data[0],0x25);
+    assert.equal(entry.data[1],0x50);
+    assert.equal(entry.data[2],0x44);
+    assert.equal(entry.data[3],0x46);
+  });
+  const names=certs.uniquePdfNames(['CCSA-2026-08-12-1-Oak-St.pdf','CCSA-2026-08-12-1-Oak-St.pdf','CCSA-2026-08-12-1-Oak-St.pdf']);
+  assert.deepEqual(names,['CCSA-2026-08-12-1-Oak-St.pdf','CCSA-2026-08-12-1-Oak-St-2.pdf','CCSA-2026-08-12-1-Oak-St-3.pdf']);
 });
 
 test('a finished morning job stays on the Sydney day and a left-out job is named',function(){
