@@ -110,15 +110,20 @@
       visits.push(block.replace(/\[\/?CCSA visit\]/gi,'').trim());
       return '\n'});
     return {standing:standing,visits:visits}}
+  /* "alarm 11/2031", "alarm 7-2029" and "alarm 11.2035" are replace-by dates.
+     They are not alarm labels, and a space before one must not start a new piece. */
+  const ALARM_DATE=String.raw`(?![\/\-.]\s*\d)`;
   function explode(text){
-    const marked=String(text||'').replace(/\s+(?=(?:alarm|a)\s*#?\s*\d{1,2}\b)/gi,'\n');
+    const marked=String(text||'').replace(new RegExp('\\s+(?=(?:alarm|a)\\s*#?\\s*\\d{1,2}\\b'+ALARM_DATE+')','gi'),'\n');
     return marked.split(/\n|;/).map(function(s){return s.trim()}).filter(Boolean)}
   function alarmHead(piece){
-    const m=piece.match(/^(?:alarm|alm|a)\s*#?\s*(\d{1,2})\b[\s:.\-–)]*(.*)$/i);
+    const m=piece.match(new RegExp('^(?:alarm|alm|a)\\s*#?\\s*(\\d{1,2})\\b'+ALARM_DATE+'[\\s:.\\-–)]*(.*)$','i'));
     if(!m)return null;
     const n=+m[1];
     if(n<1||n>12)return null;
     return {index:n-1,body:m[2]||'',raw:piece}}
+  function dateAlarmLine(text){
+    return /^alarm\s+#?\s*\d{1,2}\s*[\/\-.]\s*\d{4}\.?$/i.test(clean(text))}
   function parseClause(raw,nowYear){
     const body=String(raw||'');
     const fields={};
@@ -256,6 +261,53 @@
     alarms.forEach(function(item){const prev=best[item.index];if(!prev||(prev.shared&&!item.shared))best[item.index]=item});
     alarms=Object.keys(best).map(function(k){return best[k]}).sort(function(a,b){return a.index-b.index});
     return {alarms:alarms,property:parseProperty(parts.standing),fromVisit:fromVisit}}
+  function sameExpiry(a,b){
+    const x=clean(a),y=clean(b);
+    if(x===y)return true;
+    const mx=monthYear(x),my=monthYear(y);
+    return !!(mx&&my&&mx===my)}
+  function alarmHasData(a,sheetExp){
+    if(!a||typeof a!=='object')return false;
+    if(a.isNew===true||a.newAns==='Yes'||a.newAns==='No')return true;
+    if((a.power||[]).some(function(x){return clean(x)})||(a.sensor||[]).some(function(x){return clean(x)}))return true;
+    if((a.photos||[]).some(function(x){return clean(x)}))return true;
+    if(a.yn&&Object.keys(a.yn).some(function(k){return clean(a.yn[k])}))return true;
+    if(['room','mount','bedno','other','adjacent','manufacturer','model','db','mfd'].some(function(k){return clean(a[k])}))return true;
+    if(clean(a.expiry)&&!sameExpiry(a.expiry,sheetExp||''))return true;
+    const ref=clean(a.calRef);
+    return !!(ref&&!dateAlarmLine(ref))}
+  function highestDataCount(alarms,sheetExpiry){
+    let n=0;
+    (alarms||[]).forEach(function(a,i){if(alarmHasData(a,(sheetExpiry||[])[i]))n=i+1});
+    return n}
+  /* Alarms cell when it is set. Otherwise the filled expiry columns, which already
+     decide the worksheet count when that cell is empty. */
+  function spreadsheetAlarmCount(job){
+    if(!job)return 0;
+    const named=+job.alarms;
+    if(isFinite(named)&&named>0)return named;
+    return (job.exp||[]).filter(function(e){return clean(e)}).length}
+  function inventoryCount(form,alarms,opts){
+    opts=opts||{};
+    const stated=form&&form.alarms!=null&&form.alarms!==''&&isFinite(+form.alarms)?+form.alarms:null;
+    if(form&&form.alarmsManual)return Math.max(1,stated==null?1:stated);
+    const dataCount=highestDataCount(alarms,opts.sheetExpiry);
+    const sheetCount=+(opts.sheetCount||0)||0;
+    const basis=Math.max(dataCount,sheetCount);
+    if(basis>0)return Math.max(1,basis);
+    return Math.max(1,stated==null?1:stated)}
+  function stripDateAlarmComments(comments){
+    const original=String(comments==null?'':comments);
+    if(original.indexOf('Calendar alarm text:')<0)return original;
+    const text=original.replace(/\r\n/g,'\n');
+    let removed=false;
+    const kept=[];
+    text.split(/\n{2,}/).forEach(function(part){
+      const body=part.split('\n').map(function(s){return s.trim()}).filter(Boolean);
+      if(body[0]==='Calendar alarm text:'&&body.length>1&&body.slice(1).every(dateAlarmLine)){removed=true;return}
+      kept.push(part.replace(/[ \t]+$/gm,''))});
+    if(!removed)return original;
+    return kept.join('\n\n').replace(/^\n+/,'').replace(/\s+$/,'')}
   function consider(conflicts,filled,local,source,meta,asBlank){
     if(source==null||emptyValue(source))return;
     const same=Array.isArray(source)?sameList(local,source):clean(local)===clean(source)||(meta.field==='expiry'||meta.field==='mfd')&&monthYear(local)===source;
@@ -286,7 +338,7 @@
       if(fields.isNew){
         const localNew=local.newAns==='Yes'||local.isNew===true?'Yes':local.newAns==='No'?'No':'';
         consider(conflicts,filled,localNew,'Yes',{index:item.index,field:'new'})}
-      if(item.uncertain){
+      if(item.uncertain&&!dateAlarmLine(item.raw)){
         consider(conflicts,filled,local.calRef,item.raw,{index:item.index,field:'calRef'});
         if(!Object.keys(fields).length)reference.push(item.raw)}});
     filled.forEach(function(ch){
@@ -304,8 +356,9 @@
     if(extra.length){
       const block='Calendar alarm text:\n'+extra.join('\n');
       comments=comments?comments.replace(/\s*$/,'')+'\n\n'+block:block}
-    const count=Math.max(+(f.alarms||0)||0,alarms.length);
-    const changed=filled.length>0||comments!==(f.comments||'')||alarms.length>(f.al||[]).length;
+    const count=inventoryCount(f,alarms,opts);
+    const stated=f.alarms==null||f.alarms===''?null:+f.alarms;
+    const changed=filled.length>0||comments!==(f.comments||'')||alarms.length>(f.al||[]).length||(stated!=null&&isFinite(stated)&&count!==stated);
     return {writes:false,filled:filled.length,alarms:changed?alarms:(f.al||[]),alarmCount:count,recognised:src.alarms.length,comments:comments,property:property,conflicts:conflicts,reference:reference,changed:changed,fromVisit:src.fromVisit}}
   function acceptAlarmField(alarm,conflict){
     const a=cloneAlarm(alarm);
@@ -316,5 +369,31 @@
     a.yn=Object.assign({},alarm&&alarm.yn||{});
     a.photos=(alarm&&alarm.photos?alarm.photos:[]).slice();
     return a}
-  return {resolveRefreshTarget:resolveRefreshTarget,classifyRemote:classifyRemote,failureMessage:failureMessage,appointmentPatch:appointmentPatch,dayOf:dayOf,applyAlarmInventory:applyAlarmInventory,acceptAlarmField:acceptAlarmField,parseAlarmSources:parseAlarmSources};
+  /* One-off: lower a count that only grew from empty padded rows. Rows, photos and
+     any other fields stay. A date-only "Calendar alarm text" block is removed.
+     Running this again changes nothing. */
+  function repairAlarmCounts(forms,jobs){
+    const byId={};
+    (jobs||[]).forEach(function(j){if(j&&j.id!=null)byId[String(j.id)]=j});
+    const next={};
+    const changed=[];
+    Object.keys(forms||{}).forEach(function(id){
+      const src=forms[id];
+      if(!src||typeof src!=='object'||Array.isArray(src)){next[id]=src;return}
+      const job=byId[String(id)]||null;
+      const dataCount=highestDataCount(src.al,job&&job.exp||[]);
+      const sheetCount=spreadsheetAlarmCount(job);
+      const target=Math.max(dataCount,sheetCount,1);
+      const current=+(src.alarms||0)||0;
+      const comments=stripDateAlarmComments(src.comments);
+      const lower=current>target;
+      const cleaned=comments!==String(src.comments==null?'':src.comments);
+      if(!lower&&!cleaned){next[id]=src;return}
+      const copy=Object.assign({},src);
+      if(lower)copy.alarms=target;
+      if(cleaned)copy.comments=comments;
+      next[id]=copy;
+      changed.push(id)});
+    return {forms:next,changed:changed}}
+  return {resolveRefreshTarget:resolveRefreshTarget,classifyRemote:classifyRemote,failureMessage:failureMessage,appointmentPatch:appointmentPatch,dayOf:dayOf,applyAlarmInventory:applyAlarmInventory,acceptAlarmField:acceptAlarmField,parseAlarmSources:parseAlarmSources,repairAlarmCounts:repairAlarmCounts,spreadsheetAlarmCount:spreadsheetAlarmCount};
 });

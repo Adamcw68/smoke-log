@@ -441,7 +441,7 @@ parse_Primary(n.content)}catch(l){}a="/EncryptionInfo";n=Qe.find(e,a);if(!n||!n.
 <script src="calpush.js"></script><script src="alarmedit.js"></script><script src="labelread.js"></script><script src="addressfind.js"></script><script src="sheetfill.js"></script><script src="jobrefresh.js"></script><script src="gsignin.js"></script><script src="calpick.js"></script><script src="pdflib.js"></script><script src="transfer.js"></script><script src="firebase-config.js"></script><script src="livesync.js"></script><script src="visittype.js"></script><script src="portaldata.js"></script><script src="certificate.js"></script><script src="invoice.js"></script><script src="requests.js"></script><script src="portaladmin.js"></script>
 <script>'use strict';
 /* Clarence Coast Smoke Alarms – on-site worksheet app. All job data stays on this device (localStorage + IndexedDB for photos). */
-const APP_VERSION='2.70.0 (20261211)';
+const APP_VERSION='2.71.0 (20261211)';
 /* Live Google Calendar sync. Paste an OAuth *Web* client id below. Leave it empty to keep file import only — the app still runs.
    Google Cloud Console: enable the Calendar API, then create an OAuth client (type Web application).
    Authorized JavaScript origins must include the GitHub Pages origin, https://adamcw68.github.io
@@ -706,8 +706,8 @@ function applyCalendar(events){ // sets svc on non-archived matches; caller reco
     if(ev.description&&window.JobRefresh&&JobRefresh.applyAlarmInventory){
       const sheet=FORMS[j.id]||formFor(j);
       const keptDone=!!sheet.done;
-      const inv=JobRefresh.applyAlarmInventory(sheet,ev.description,{nowYear:new Date().getFullYear(),sheetExpiry:j.exp||[]});
-      if(inv.changed){sheet.al=inv.alarms;sheet.alarms=inv.alarmCount;sheet.comments=inv.comments;Object.keys(inv.property||{}).forEach(k=>{sheet[k]=inv.property[k]});sheet.done=keptDone;formsChanged=true;detailJobs++}
+      const inv=JobRefresh.applyAlarmInventory(sheet,ev.description,{nowYear:new Date().getFullYear(),sheetExpiry:j.exp||[],sheetCount:JobRefresh.spreadsheetAlarmCount(j)});
+      if(inv.changed){sheet.al=inv.alarms;if(!sheet.alarmsManual)sheet.alarms=inv.alarmCount;sheet.comments=inv.comments;Object.keys(inv.property||{}).forEach(k=>{sheet[k]=inv.property[k]});sheet.done=keptDone;formsChanged=true;detailJobs++}
       const agencyConflicts=window.SheetFill?SheetFill.visitConflicts(sheet,meta):[];
       const review=agencyConflicts.concat(inv.conflicts||[]);
       if(review.length){CAL_REVIEW[j.id]=review;formsChanged=true}
@@ -1079,8 +1079,8 @@ async function updateJobFromCalendar(id){
     if(f){if(patch.formPatch.date)f.date=patch.formPatch.date;if(patch.formPatch.addr)f.addr=patch.formPatch.addr;if(patch.formPatch.agent)f.agent=patch.formPatch.agent;if(patch.formPatch.tenancy)f.tenancy=patch.formPatch.tenancy;f.done=keptDone}
     let msg=patch.message;
     if(f&&JobRefresh.applyAlarmInventory){
-      const inv=JobRefresh.applyAlarmInventory(f,ev.description||'',{nowYear:new Date().getFullYear(),sheetExpiry:j.exp||[]});
-      if(inv.changed){f.al=inv.alarms;f.alarms=inv.alarmCount;f.comments=inv.comments;Object.keys(inv.property||{}).forEach(k=>{f[k]=inv.property[k]})}
+      const inv=JobRefresh.applyAlarmInventory(f,ev.description||'',{nowYear:new Date().getFullYear(),sheetExpiry:j.exp||[],sheetCount:JobRefresh.spreadsheetAlarmCount(j)});
+      if(inv.changed){f.al=inv.alarms;if(!f.alarmsManual)f.alarms=inv.alarmCount;f.comments=inv.comments;Object.keys(inv.property||{}).forEach(k=>{f[k]=inv.property[k]})}
       f.done=keptDone;JOBS[at].arch=keptArch;
       const meta=window.SheetFill?SheetFill.readEvent(ev):{agent:'',tenancy:''};
       const agencyConflicts=window.SheetFill?SheetFill.visitConflicts(f,meta):[];
@@ -2151,7 +2151,7 @@ function bindForm(j,f){
       const box=$('#alarms');if(box)box.innerHTML=f.al.slice(0,f.alarms).map(alarmHTML).join('');paintAllThumbs(f);touch(j.id);save(LS.forms,FORMS);toast('Same as alarm '+i+'. Expiry, manufacture date, location and photos were not copied.');return}
     if(b.dataset.allyes!=null){const a=f.al[b.dataset.allyes];qsFor(a).forEach(([k])=>a.yn[k]='Yes');paintNew(+b.dataset.allyes,a);$('#al'+b.dataset.allyes).querySelectorAll('[data-yn] button').forEach(x=>x.classList.toggle('on',x.dataset.v==='Yes'));touch(j.id);return}
     if(b.dataset.exp10!=null){const d=(f.date||todayISO()).split('-');const v=d[1]+'/'+(+d[0]+10);f.al[b.dataset.exp10].expiry=v;$(`[data-path="al.${b.dataset.exp10}.expiry"]`).value=v;touch(j.id);return}
-    if(b.dataset.step){f.alarms=Math.min(20,Math.max(1,(f.alarms||1)+ +b.dataset.step));while(f.al.length<f.alarms)f.al.push(blankAlarm(j.exp[f.al.length]));$('#nal').textContent=f.alarms;$('#alarms').innerHTML=f.al.slice(0,f.alarms).map(alarmHTML).join('');paintAllThumbs(f);syncAsPhotos(f);touch(j.id)}
+    if(b.dataset.step){f.alarms=Math.min(20,Math.max(1,(f.alarms||1)+ +b.dataset.step));f.alarmsManual=true;while(f.al.length<f.alarms)f.al.push(blankAlarm(j.exp[f.al.length]));$('#nal').textContent=f.alarms;$('#alarms').innerHTML=f.al.slice(0,f.alarms).map(alarmHTML).join('');paintAllThumbs(f);syncAsPhotos(f);touch(j.id)}
   };
 }
 
@@ -2553,6 +2553,22 @@ async function importWorksheetFile(file){let data;try{data=JSON.parse(await file
   if(!window.CCSATransfer||!CCSATransfer.isWorksheetPack(data)){toast('That file is not a worksheet export. Use Load sheet for a job spreadsheet.');return}
   const msg=await applyWorksheetPack(data);toast(msg);if(location.hash)location.hash='';render()}
 async function exportJSON(){return exportWorksheets()}
+const ALARM_REPAIR_KEY='ccsa.alarmRepair.v1';
+function repairInflatedAlarms(){
+  if(!window.JobRefresh||!JobRefresh.repairAlarmCounts)return;
+  try{if(localStorage.getItem(ALARM_REPAIR_KEY)==='2.71.0')return}catch(e){return}
+  const result=JobRefresh.repairAlarmCounts(FORMS,JOBS);
+  const ids=result.changed||[];
+  if(ids.length){
+    const now=new Date().toISOString();
+    ids.forEach(id=>{
+      const f=result.forms[id];if(!f)return;
+      f.updated=now;f.rev=(+f.rev||0)+1;f.alarmRepair='2.71.0';
+      FORMS[id]=f});
+    save(LS.forms,FORMS);
+    toast(ids.length===1?'Alarm count corrected. Photos and saved PDFs were kept.':'Alarm counts corrected on '+ids.length+' worksheets. Photos and saved PDFs were kept.')}
+  try{localStorage.setItem(ALARM_REPAIR_KEY,'2.71.0')}catch(e){}
+}
 function render(){document.body.classList.remove('libmode');const h=decodeURIComponent(location.hash.slice(1));window.scrollTo(0,0);hideGate();if(h)hideSnack();
   if(h.startsWith('job/'))renderJob(h.slice(4));
   else if(h.startsWith('report/'))renderServiceReport(h.slice(7));
@@ -2568,7 +2584,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   $('#file').onchange=e=>{const fl=[...e.target.files],md=IMPMODE;IMPMODE='add';e.target.value='';if(fl.length)importFiles(fl,md)};
   $('#xfer').onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)importWorksheetFile(f)};
   $('#calfile').onchange=e=>{const fl=[...e.target.files];e.target.value='';if(fl.length)importFiles(fl,'add')};
-  try{techMigrateAll();upgradeDeviceTech()}catch(e){console.warn(e)}document.title='CCSA Worksheets';if(gcalLive())loadGis().catch(()=>{});
+  try{techMigrateAll();upgradeDeviceTech();repairInflatedAlarms()}catch(e){console.warn(e)}document.title='CCSA Worksheets';if(gcalLive())loadGis().catch(()=>{});
   if(window.CCSAInvoice)CCSAInvoice.mount(null,{getJobs:function(){return JOBS},getForms:function(){return FORMS},storage:localStorage,toast:toast});
   if(window.CCSAPortal)CCSAPortal.boot({getJobs:function(){return JOBS},getForms:function(){return FORMS},storage:localStorage,client:function(){return window.CCSASync&&CCSASync.client?CCSASync.client():{ready:false}},toast:toast,config:function(){return window.CCSA_FIREBASE},addJob:addPortalJob,calendarJob:calendarForPortalJob});
   render();
