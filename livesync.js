@@ -141,6 +141,8 @@
     if(!state.configured)return "Sync isn't set up yet";
     if(!state.user)return 'Not signed in';
     if(state.phase==='paused')return 'Sync paused';
+    const waiting=+state.pendingJobs||0;
+    if(waiting)return waiting+' worksheet'+(waiting===1?'':'s')+' waiting to sync';
     if(state.phase==='syncing')return 'Syncing';
     if(state.phase==='offline')return 'Offline - changes saved on this device';
     return 'Synced';
@@ -162,9 +164,11 @@
     const when=state.lastSync?'Last sync '+fmtWhen(state.lastSync):'';
     const photos=+state.unsyncedPhotos||0;
     const photoNote=photos?(photos+' photo'+(photos===1?' is':'s are')+' only on this device. A photo that cannot fit in one record is not uploaded.'):'';
+    const waiting=+state.pendingJobs||0;
+    const waitNote=waiting?(waiting+' completed or edited worksheet'+(waiting===1?' is':'s are')+' still only on this device.'):'';
     const help=state.help&&!state.user?state.help:null;
     let buttons='';
-    if(state.configured&&state.user)buttons='<button type="button" class="btn" id="syncout">Sign out</button>';
+    if(state.configured&&state.user)buttons='<button type="button" class="btn pri" id="syncnow">Sync now</button><button type="button" class="btn" id="syncout">Sign out</button>';
     else if(state.configured)buttons='<button type="button" class="btn'+(help?'':' pri')+'" id="syncin">Sign in</button>';
     const open=help?'<a class="btn pri" id="syncopen" href="'+esc(safeHref(help.href))+'" target="_blank" rel="noopener">'+esc(help.label||'Open in the browser')+'</a>':'';
     const setup=state.configured?'':'<p class="note">Sync is off until a Firebase web config is saved in firebase-config.js. Jobs on this device are unchanged.</p>';
@@ -172,6 +176,7 @@
       +'<p id="syncstatus"><b>'+esc(label)+'</b></p>'
       +(account?'<p class="note" id="syncaccount">'+esc(account)+'</p>':'')
       +(when?'<p class="note" id="synctime">'+esc(when)+'</p>':'')
+      +(waitNote?'<p class="note" id="syncwait">'+esc(waitNote)+'</p>':'')
       +(photoNote?'<p class="note" id="syncphoto">'+esc(photoNote)+'</p>':'')
       +(state.error?'<p class="note" id="syncerror">'+esc(state.error)+'</p>':'')
       +(help?'<p class="note" id="synchelp">'+esc(help.text)+'</p>':'')
@@ -269,9 +274,9 @@
     const report=merged.report||{};
     return {jobs:merged.jobs,forms:merged.forms,pullPhotos:pullPhotos,pushJobs:pushJobs,pushPhotos:pushPhotos,dropJobs:dropJobs,dropPhotos:dropPhotos,tombstones:Array.from(tombs.values()),blocked:!!report.blocked,warning:report.warning||''};
   }
-  /* Flush only after this account's first pull has been applied and the jobs listener has a current snapshot. */
+  /* Flush after this account's first pull. A cache-only listener must not hold completed worksheets on the phone. */
   function flushAllowed(pulledUid,listenerUid,uid){
-    return !!(uid&&pulledUid===uid&&listenerUid===uid);
+    return !!(uid&&pulledUid===uid);
   }
   function formStable(form){
     return JSON.stringify(stable(form||null));
@@ -512,7 +517,10 @@
       arm();
       if(navigator.onLine)await flush();
       else if(state.phase!=='paused'){state.phase='offline';if(!result.blocked)state.error=''}
-      if(state.phase!=='offline'&&state.phase!=='paused'){state.phase='synced';state.lastSync=new Date().toISOString();state.error=result.blocked?(result.warning||guardWarning):'';const m=meta();m.lastSync=state.lastSync;m.mergedUid=state.user.uid;writeStore(META_KEY,m)}
+      notePending();
+      if(state.phase==='paused'){}
+      else if(state.pendingJobs){if(state.phase!=='offline')state.phase='syncing'}
+      else if(state.phase!=='offline'){state.phase='synced';state.lastSync=new Date().toISOString();state.error=result.blocked?(result.warning||guardWarning):'';const m=meta();m.lastSync=state.lastSync;m.mergedUid=state.user.uid;writeStore(META_KEY,m)}
       state.unsyncedPhotos=unsynced.size;
     }catch(e){
       if(state.phase!=='paused'){
@@ -636,7 +644,11 @@
   }
   async function flush(){
     if(!state.user||!db)return;
-    if(!flushAllowed(pulledUid,listenerUid,state.user.uid))return;
+    if(!flushAllowed(pulledUid,listenerUid,state.user.uid)){
+      notePending();
+      if(state.pendingJobs&&state.phase!=='paused'){state.phase='syncing';paint()}
+      return;
+    }
     if(quotaHeld()){state.phase='paused';state.error=quotaMessage();paint();return}
     if(typeof navigator!=='undefined'&&navigator.onLine===false){state.phase='offline';paint();return}
     const drained=drainOps(outbox(),true);
@@ -674,8 +686,9 @@
       return !drained.send.some(function(sent){return sent.op===op.op&&sent.id===op.id&&sent.kind===op.kind});
     })));
     state.unsyncedPhotos=unsynced.size;
+    notePending();
     if(quotaHeld()){state.phase='paused';state.error=quotaMessage()}
-    else if(failed.length){state.phase='offline';state.error='Some changes are still only on this device. They will sync when the connection is back.'}
+    else if(failed.length||state.pendingJobs){state.phase='offline';state.error=state.pendingJobs?(state.pendingJobs+' worksheet'+(state.pendingJobs===1?' is':'s are')+' still only on this device. They will sync when the connection is back.'):'Some changes are still only on this device. They will sync when the connection is back.'}
     else{state.phase='synced';state.error=guardWarning||'';guardWarning='';state.lastSync=new Date().toISOString();const m=meta();m.lastSync=state.lastSync;writeStore(META_KEY,m)}
     paint();
   }
@@ -691,13 +704,13 @@
     snapshotJobs(jobsSnap);
     snapshotPhotos(photoSnap);
     snapshotTombs(tombSnap);
-    await applyRemote();
     if(state.user)pulledUid=state.user.uid;
+    await applyRemote();
   }
   function listen(){
     unsubs.forEach(function(fn){try{fn()}catch(e){}});
     unsubs=[
-      fb.onSnapshot(col('jobs'),function(snap){snapshotJobs(snap);const fromCache=snap&&snap.metadata&&snap.metadata.fromCache;if(state.user&&!fromCache)listenerUid=state.user.uid;scheduleApply()},function(){state.phase='offline';paint()}),
+      fb.onSnapshot(col('jobs'),function(snap){snapshotJobs(snap);if(state.user)listenerUid=state.user.uid;scheduleApply()},function(){state.phase='offline';paint()}),
       fb.onSnapshot(col('photos'),function(snap){snapshotPhotos(snap);scheduleApply()},function(){state.phase='offline';paint()}),
       fb.onSnapshot(col('tombstones'),function(snap){snapshotTombs(snap);scheduleApply()},function(){state.phase='offline';paint()})
     ];
@@ -857,8 +870,25 @@
       const forms=hooks.getForms()||{};
       Object.keys(forms).forEach(function(id){enqueueIfChanged(id)});
     }else return;
+    notePending();
     if(typeof navigator!=='undefined'&&navigator.onLine===false){state.phase=state.user?'offline':state.phase;paint();return}
     if(state.user)scheduleFlush();
+  }
+  function notePending(){
+    state.pendingJobs=(outbox()||[]).filter(function(op){return op&&op.op==='job'}).length;
+  }
+  async function syncNow(){
+    if(!state.user||!db)return;
+    state.phase='syncing';
+    state.error='';
+    paint();
+    try{await pullOnce()}
+    catch(e){
+      notePending();
+      state.phase='offline';
+      state.error='Sync could not refresh. Worksheets on this device were kept.';
+      paint();
+    }
   }
   function afterPhoto(rec){
     if(!armed||applying||!rec||!rec.id)return;
@@ -929,11 +959,12 @@
     fb.onAuthStateChanged(auth,function(user){onUser(user).catch(function(){state.phase='offline';paint()})});
     if(typeof window!=='undefined'){
       window.addEventListener('online',function(){if(state.user)flush().catch(function(){})});
-      window.addEventListener('offline',function(){if(state.user){state.phase='offline';paint()}});
+      window.addEventListener('offline',function(){if(state.user){notePending();state.phase='offline';paint()}});
+      document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&state.user)flush().catch(function(){})});
     }
   }
   function current(){
-    return {configured:state.configured,user:state.user,phase:state.phase,lastSync:state.lastSync,unsyncedPhotos:state.unsyncedPhotos,error:state.error,help:state.help};
+    return {configured:state.configured,user:state.user,phase:state.phase,lastSync:state.lastSync,unsyncedPhotos:state.unsyncedPhotos,pendingJobs:state.pendingJobs||0,error:state.error,help:state.help};
   }
   function client(){
     return {auth:auth,db:db,fb:fb,ready:!!(auth&&db&&fb)};
@@ -959,7 +990,7 @@
     reconcile:reconcile,queueOp:queueOp,drainOps:drainOps,plain:plain,
     contentSig:contentSig,needsPush:needsPush,isQuotaError:isQuotaError,quotaMessage:quotaMessage,simulateSyncDay:simulateSyncDay,
     flushAllowed:flushAllowed,planJobWrite:planJobWrite,buildJobWrite:buildJobWrite,
-    boot:boot,signIn:signIn,signOut:signOut,afterSave:afterSave,afterPhoto:afterPhoto,afterPhotoDelete:afterPhotoDelete,beforeClearAll:beforeClearAll,
+    boot:boot,signIn:signIn,signOut:signOut,syncNow:syncNow,afterSave:afterSave,afterPhoto:afterPhoto,afterPhotoDelete:afterPhotoDelete,beforeClearAll:beforeClearAll,
     client:client,state:current,saveCalendarChoice:saveCalendarChoice,loadCalendarChoice:loadCalendarChoice
   };
 });

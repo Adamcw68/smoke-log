@@ -42,13 +42,49 @@ test('a job-only change does not write the form, and a less complete form is not
   assert.match(src,/flushAllowed\(pulledUid,listenerUid/);
 });
 
-test('flush waits until the first pull and the jobs listener are both current',function(){
+test('flush waits for the first pull and a finished worksheet is not left looking synced',function(){
   assert.equal(sync.flushAllowed('','','uid'),false);
-  assert.equal(sync.flushAllowed('uid','','uid'),false);
   assert.equal(sync.flushAllowed('','uid','uid'),false);
   assert.equal(sync.flushAllowed('other','uid','uid'),false);
+  assert.equal(sync.flushAllowed('uid','','uid'),true);
   assert.equal(sync.flushAllowed('uid','uid','uid'),true);
   assert.equal(sync.flushAllowed('uid','uid',''),false);
+  assert.equal(sync.statusLabel({configured:true,user:{uid:'u'},phase:'synced',pendingJobs:27}),'27 worksheets waiting to sync');
+  assert.equal(sync.statusLabel({configured:true,user:{uid:'u'},phase:'synced',pendingJobs:0}),'Synced');
+  const panel=sync.panelHTML({configured:true,user:{email:'adam@example.com',uid:'u'},phase:'offline',pendingJobs:27,error:'27 worksheets are still only on this device. They will sync when the connection is back.'});
+  assert.match(panel,/27 worksheets waiting to sync/);
+  assert.match(panel,/id="syncnow"/);
+  assert.match(panel,/still only on this device/);
+  const done={done:true,doneAt:'2026-12-11T04:00:00.000Z',updated:'2026-12-11T04:00:00.000Z',rev:3,date:'2026-12-11',alarms:1,al:[{yn:{cleaned:'Yes'}}]};
+  const stub={done:false,updated:'2026-12-08T00:00:00.000Z',date:'2026-12-04',alarms:1,al:[]};
+  const job={id:'a',addr:'1 Circle St, Yamba NSW 2464',agent:'RWY'};
+  const pushed=sync.reconcile(
+    {jobs:[Object.assign({},job,{updated:'2026-12-11T04:00:00.000Z'})],forms:{a:done},photos:[],tombstones:[]},
+    {jobs:[Object.assign({},job,{updated:'2026-12-08T00:00:00.000Z'})],forms:{a:stub},photos:[],tombstones:[]}
+  );
+  assert.equal(pushed.forms.a.done,true);
+  assert.equal(pushed.forms.a.doneAt,'2026-12-11T04:00:00.000Z');
+  assert.ok(pushed.pushJobs.indexOf('a')>=0);
+  const kept=sync.reconcile(
+    {jobs:[job],forms:{a:stub},photos:[],tombstones:[]},
+    {jobs:[Object.assign({},job,{updated:'2026-12-11T04:00:00.000Z'})],forms:{a:done},photos:[],tombstones:[]}
+  );
+  assert.equal(kept.forms.a.done,true);
+  assert.equal(kept.pushJobs.indexOf('a'),-1);
+  const held=sync.drainOps([{op:'job',id:'a'}],false);
+  assert.equal(held.send.length,0);
+  assert.equal(sync.drainOps(held.keep,true).send.length,1);
+  const src=fs.readFileSync('livesync.js','utf8');
+  assert.match(src,/visibilitychange/);
+  assert.match(src,/function syncNow/);
+  const rules=fs.readFileSync('firestore.rules','utf8');
+  assert.match(rules,/function stickyWorksheet/);
+  assert.match(rules,/function jobAudit/);
+  assert.match(rules,/match \/users\/\{userId\}\/jobs\/\{jobId\}/);
+  assert.match(rules,/appVersion/);
+  const sw=fs.readFileSync('sw.js','utf8');
+  assert.match(sw,/fetch\(e\.request\)\.then/);
+  assert.match(sw,/\\\.\(html\|js\)\$/);
 });
 
 test('three completed jobs are not marked not-done by one sync',function(){
