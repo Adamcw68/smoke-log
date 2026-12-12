@@ -246,63 +246,82 @@ test('a day export is a worksheets PDF and a separate certificates PDF',function
   assert.equal(html.includes('Service reports only'),false);
 });
 
-test('a day ZIP has one worksheet PDF per property and unpacks',function(){
+test('a day ZIP has certificate and worksheet folders and unpacks',function(){
   const pdf=require('./pdflib.js');
   const passYn={comply:'Yes',located:'Yes',button:'Yes',affixed:'Yes'};
   const alarm=function(extra){return Object.assign({room:'Hallway',power:['240v'],sensor:['Photo-Electric'],manufacturer:'Brooks',model:'PE123',expiry:'8/2031',yn:passYn},extra||{})};
   const jobs=[
-    {id:'late',agent:'Ray White Maclean/Yamba',addr:'4 Afternoon Street, Yamba NSW 2464',street:'4 Afternoon Street',svc:'2026-08-12T14:00:00',order:2,row:2,contact:'Jane Tenant',p1:'0400 111 222'},
-    {id:'early',agent:'Lifestyle Maclean/Yamba',addr:'1 Morning Street, Maclean NSW 2463',street:'1 Morning Street',svc:'2026-08-12T09:00:00',order:1,row:1,contact:'Jane Tenant',p1:'0400 111 222'},
-    {id:'early%7Ccopy',agent:'Lifestyle Maclean/Yamba',addr:'1 Morning St, Maclean NSW 2463',street:'1 Morning St',svc:'2026-08-12T09:05:00',order:6,row:6,contact:'Jane Tenant',p1:'0400 111 222'},
+    {id:'late',agent:'Ray White Maclean/Yamba',addr:'4 Afternoon Street, Yamba NSW 2464',street:'4 Afternoon Street',town:'Yamba',svc:'2026-08-12T14:00:00',order:2,row:2,contact:'Jane Tenant',p1:'0400 111 222'},
+    {id:'early',agent:'Lifestyle Maclean/Yamba',addr:'1 Morning Street, Maclean NSW 2463',street:'1 Morning Street',town:'Maclean',svc:'2026-08-12T09:00:00',order:1,row:1,contact:'Jane Tenant',p1:'0400 111 222'},
+    {id:'early%7Ccopy',agent:'Lifestyle Maclean/Yamba',addr:'1 Morning St, Maclean NSW 2463',street:'1 Morning St',town:'Maclean',svc:'2026-08-12T09:05:00',order:6,row:6,contact:'Jane Tenant',p1:'0400 111 222'},
     {id:'open',agent:'Ray White Maclean/Yamba',addr:'8 Unfinished Street, Yamba NSW 2464',street:'8 Unfinished Street',svc:'2026-08-12T10:00:00',order:4,row:4},
     {id:'other',agent:'Ray White Maclean/Yamba',addr:'2 Other Day Street, Yamba NSW 2464',street:'2 Other Day Street',svc:'2026-08-13T09:00:00',order:1,row:1},
-    {id:'slash',agent:'Ray White Maclean/Yamba',addr:'Unit 2/9 Queen Street, Yamba NSW 2464',street:'Unit 2/9 Queen St / "North"',svc:'2026-08-12T12:00:00',order:3,row:3}
+    {id:'fail',agent:'Ray White Maclean/Yamba',addr:'9 Church Street, Maclean NSW 2463',street:'9 Church Street',town:'Maclean',svc:'2026-08-12T10:30:00',order:5,row:5,contact:'Jane Tenant',p1:'0400 111 222'},
+    {id:'slash',agent:'Ray White Maclean/Yamba',addr:'Unit 2/9 Queen Street, Yamba NSW 2464',street:'Unit 2/9 Queen St / "North"',town:'Yamba',svc:'2026-08-12T12:00:00',order:3,row:3}
   ];
-  function done(addr){return {done:true,date:'2026-08-12',agent:'Ray White Maclean/Yamba',agentSet:true,addr:addr,tech:'Adam Westerman',alarms:1,al:[alarm({power:['HW']})]}}
+  function done(addr,yn){return {done:true,date:'2026-08-12',agent:'Ray White Maclean/Yamba',agentSet:true,addr:addr,tech:'Adam Westerman',alarms:1,al:[alarm(yn?{yn:yn,power:['HW']}:{power:['HW']})]}}
   const forms={
     late:done(jobs[0].addr),
     early:Object.assign(done(jobs[1].addr),{doneAt:'2026-08-12T01:00:00.000Z',rev:1}),
     'early%7Ccopy':Object.assign(done(jobs[2].addr),{rev:9,updated:'2026-08-12T08:00:00.000Z'}),
     open:Object.assign(done(jobs[3].addr),{done:false}),
     other:Object.assign(done(jobs[4].addr),{date:'2026-08-13'}),
-    slash:done(jobs[5].addr)
+    fail:done(jobs[5].addr,{comply:'No',located:'Yes',button:'Yes',affixed:'Yes'}),
+    slash:done(jobs[6].addr)
   };
   const combined=certs.buildDayFiles(jobs,forms,{date:'2026-08-12'});
-  assert.match(certs.pdfText(combined.worksheetBytes),/\/Count /);
   assert.match(certs.pdfText(combined.worksheetBytes),/1 Morning/);
-  assert.match(certs.pdfText(combined.worksheetBytes),/4 Afternoon/);
+  assert.match(certs.pdfText(combined.certificateBytes),/COMPLIANCE CERTIFICATE/);
+  assert.equal(certs.pdfText(combined.certificateBytes).includes('9 Church Street'),false);
   const zip=certs.buildDayZip(jobs,forms,{date:'2026-08-12'});
-  assert.equal(zip.name,'CCSA-worksheets-2026-08-12.zip');
-  assert.equal(zip.count,3);
-  assert.deepEqual(zip.files.map(function(file){return file.id}),['early','slash','late']);
-  zip.files.forEach(function(file){
-    assert.match(file.name,/ - Worksheet\.pdf$/);
-    assert.equal(/[\\:*?"<>|/]/.test(file.name),false);
+  assert.equal(zip.name,'CCSA-day-pdfs-2026-08-12.zip');
+  assert.deepEqual(zip.worksheets.map(function(file){return file.id}),['early','fail','slash','late']);
+  assert.deepEqual(zip.certificates.map(function(file){return file.id}),['early','slash','late']);
+  assert.equal(zip.files.some(function(file){return file.id==='early%7Ccopy'||file.id==='open'||file.id==='other'}),false);
+  function checkPdf(file,folder,title){
+    assert.match(file.name,new RegExp('^'+folder+'/'));
+    assert.match(file.name,new RegExp(' - '+title+'\\.pdf$'));
+    assert.equal(/[\\:*?"<>|]/.test(file.name),false);
     assert.equal(file.data[0],0x25);
-    assert.match(certs.pdfText(file.data),/%PDF-1\.4/);
-    assert.match(certs.pdfText(file.data),/%%EOF/);
-    assert.equal(/\bHW\b/.test(certs.pdfText(file.data)),false);
-    assert.match(certs.pdfText(file.data),/240v|240V/);
-    assert.match(certs.pdfText(file.data),/08\/2031/);
-    assert.match(certs.pdfText(file.data),/12\/08\/2026/);
-    assert.equal(certs.pdfText(file.data).includes('Jane Tenant'),false);
-    assert.equal(certs.pdfText(file.data).includes('0400'),false);
+    const text=certs.pdfText(file.data);
+    assert.match(text,/%PDF-1\.4/);
+    assert.match(text,/%%EOF/);
+    assert.equal(/\bHW\b/.test(text),false);
+    assert.match(text,/240v|240V/);
+    assert.match(text,/08\/2031/);
+    assert.equal(text.includes('Jane Tenant'),false);
+    assert.equal(text.includes('0400'),false);
+    return text;
+  }
+  zip.worksheets.forEach(function(file){
+    const text=checkPdf(file,'Worksheets','Worksheet');
+    assert.match(text,/12\/08\/2026/);
+    assert.equal(text.includes('COMPLIANCE CERTIFICATE'),false);
   });
-  assert.match(zip.files[1].name,/Unit 2-9 Queen Street/);
-  assert.match(certs.pdfText(zip.files[0].data),/1 Morning/);
-  assert.equal(certs.pdfText(zip.files[0].data).includes('4 Afternoon'),false);
-  assert.equal(certs.pdfText(zip.files[0].data).includes('Queen'),false);
+  zip.certificates.forEach(function(file){
+    const text=checkPdf(file,'Certificates','Certificate');
+    assert.match(text,/COMPLIANCE CERTIFICATE/);
+    assert.match(text,/12\/08\/2026/);
+    assert.equal(text.includes('WORKSHEET'),false);
+  });
+  assert.match(zip.worksheets[2].name,/Worksheets\/Unit 2-9 Queen Street/);
+  assert.match(zip.certificates[1].name,/Certificates\/Unit 2-9 Queen Street/);
+  const morning=certs.pdfText(zip.worksheets[0].data);
+  assert.match(morning,/1 Morning/);
+  assert.equal(morning.includes('4 Afternoon'),false);
   const entries=pdf.unzipStore(zip.zip);
-  assert.equal(entries.length,3);
-  assert.deepEqual(entries.map(function(entry){return entry.name}),zip.files.map(function(file){return file.name}));
-  entries.forEach(function(entry){
+  assert.deepEqual(entries.map(function(entry){return entry.name}).slice(0,2),['Certificates/','Worksheets/']);
+  const pdfs=entries.filter(function(entry){return /\.pdf$/.test(entry.name)});
+  assert.equal(pdfs.length,zip.files.length);
+  assert.deepEqual(pdfs.map(function(entry){return entry.name}),zip.files.map(function(file){return file.name}));
+  pdfs.forEach(function(entry){
     assert.equal(entry.data[0],0x25);
     assert.equal(entry.data[1],0x50);
     assert.equal(entry.data[2],0x44);
     assert.equal(entry.data[3],0x46);
   });
-  const names=certs.uniquePdfNames(['CCSA-2026-08-12-1-Oak-St.pdf','CCSA-2026-08-12-1-Oak-St.pdf','CCSA-2026-08-12-1-Oak-St.pdf']);
-  assert.deepEqual(names,['CCSA-2026-08-12-1-Oak-St.pdf','CCSA-2026-08-12-1-Oak-St-2.pdf','CCSA-2026-08-12-1-Oak-St-3.pdf']);
+  const names=certs.uniquePdfNames(['Worksheets/1 Oak St - Worksheet.pdf','Worksheets/1 Oak St - Worksheet.pdf']);
+  assert.deepEqual(names,['Worksheets/1 Oak St - Worksheet.pdf','Worksheets/1 Oak St - Worksheet-2.pdf']);
 });
 
 test('a finished morning job stays on the Sydney day and a left-out job is named',function(){

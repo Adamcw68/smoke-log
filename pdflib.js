@@ -278,8 +278,13 @@
     });
   }
   function zipName(name){
-    const n=String(name||'file.pdf').replace(/[\\:*?"<>|\u0000-\u001f]+/g,' ').replace(/\//g,'-').replace(/\s+/g,' ').trim();
-    return n||'file.pdf';
+    const raw=String(name||'file.pdf');
+    const dir=/\/$/.test(raw);
+    const parts=raw.split('/').filter(Boolean).map(function(part){
+      return part.replace(/[\\:*?"<>|\u0000-\u001f]+/g,' ').replace(/\s+/g,' ').trim();
+    }).filter(Boolean);
+    if(!parts.length)return 'file.pdf';
+    return parts.join('/')+(dir?'/':'');
   }
   const CRC=(function(){
     const t=new Uint32Array(256);

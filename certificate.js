@@ -584,7 +584,7 @@
   }
   function dayFileName(date){
     const day=isoDate(date)||'undated';
-    return {worksheetFile:'CCSA-worksheets-'+day+'.pdf',certificateFile:'CCSA-certificates-'+day+'.pdf',zipFile:'CCSA-worksheets-'+day+'.zip'};
+    return {worksheetFile:'CCSA-worksheets-'+day+'.pdf',certificateFile:'CCSA-certificates-'+day+'.pdf',zipFile:'CCSA-day-pdfs-'+day+'.zip'};
   }
   function fileSlug(value){
     const slug=String(value||'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48);
@@ -596,6 +596,13 @@
       town:job&&job.town,
       address:(form&&form.addr)||(job&&job.addr)||(job&&job.address)||''
     },'worksheet');
+  }
+  function zipPdfName(source,kind){
+    const api=addressApi();
+    const label=api&&api.fileLabel?api.fileLabel(source):fileSlug((source&&(source.address||source.street))||'Property');
+    const folder=kind==='certificate'?'Certificates':'Worksheets';
+    const title=kind==='certificate'?'Certificate':'Worksheet';
+    return folder+'/'+label+' - '+title+'.pdf';
   }
   function rangeOf(options){
     options=options||{};
@@ -1172,22 +1179,38 @@
       return n;
     });
   }
-  /* One worksheet PDF per property, packed for email. The combined day file is unchanged. */
+  function zipSource(item,kind){
+    if(kind==='certificate')return {address:(item.cert&&item.cert.address)||item.address,street:item.job&&item.job.street,town:item.job&&item.job.town};
+    return {address:(item.form&&item.form.addr)||(item.job&&item.job.addr)||item.address,street:item.job&&item.job.street,town:item.job&&item.job.town};
+  }
+  function zipFolder(items,kind,bytesFor){
+    const rows=[];
+    (items||[]).forEach(function(item){
+      const data=bytesFor(item);
+      if(!data)return;
+      rows.push({id:item.id,address:item.address,kind:kind,name:zipPdfName(zipSource(item,kind),kind),data:data});
+    });
+    const names=uniquePdfNames(rows.map(function(row){return row.name}));
+    rows.forEach(function(row,i){row.name=names[i]});
+    return rows;
+  }
+  /* Worksheets and certificates, one PDF per property. The combined day files are unchanged. */
   function buildDayZip(jobs,forms,options){
     options=options||{};
     const plan=dayPlan(jobs,forms,options);
-    const files=[];
-    (plan.worksheets||[]).forEach(function(item){
+    const worksheets=zipFolder(plan.worksheets,'worksheet',function(item){
       const pages=drawWorksheet(item.job,item.form,options.abn);
-      const bytes=pages.length?buildPdf(pages):null;
-      if(!bytes)return;
-      files.push({id:item.id,address:item.address,name:oneFileName(item.job,item.form),data:bytes});
+      return pages.length?buildPdf(pages):null;
     });
-    const names=uniquePdfNames(files.map(function(file){return file.name}));
-    files.forEach(function(file,i){file.name=names[i]});
+    const certificates=zipFolder(plan.certificates,'certificate',function(item){
+      const pages=drawCompliance(item.cert);
+      return pages.length?buildPdf(pages):null;
+    });
+    const files=worksheets.concat(certificates);
     const lib=pdfLib();
-    const zip=lib?lib.zipStore(files.map(function(file){return {name:file.name,data:file.data}})):null;
-    return {name:plan.zipFile,files:files,zip:zip,count:files.length};
+    const stored=[{name:'Certificates/',data:new Uint8Array(0)},{name:'Worksheets/',data:new Uint8Array(0)}].concat(files.map(function(file){return {name:file.name,data:file.data}}));
+    const zip=lib&&files.length?lib.zipStore(stored):null;
+    return {name:plan.zipFile,files:files,worksheets:worksheets,certificates:certificates,zip:zip,count:files.length};
   }
   function buildDayFiles(jobs,forms,options){
     options=options||{};
