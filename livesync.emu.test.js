@@ -23,7 +23,8 @@ test.after(async()=>{if(env)await env.cleanup()});
 test('another account cannot read these jobs, and a signed-out client cannot either',async()=>{
   await env.clearFirestore();
   const alice=env.authenticatedContext('alice').firestore();
-  await assertSucceeds(setDoc(doc(alice,'users/alice/jobs/circle'),{id:'circle',job:{id:'circle',addr:'1 Circle St',updated:'2026-11-09T01:00:00.000Z'},form:{updated:'2026-11-09T01:00:00.000Z',al:[{db:'99.5'}]},updated:'2026-11-09T01:00:00.000Z'}));
+  const audit={deviceId:'dev-test',appVersion:'2.74.0 (20261212)',writtenAt:'2026-12-12T00:00:00.000Z'};
+  await assertSucceeds(setDoc(doc(alice,'users/alice/jobs/circle'),Object.assign({id:'circle',job:{id:'circle',addr:'1 Circle St',updated:'2026-11-09T01:00:00.000Z'},form:{updated:'2026-11-09T01:00:00.000Z',al:[{db:'99.5'}]},updated:'2026-11-09T01:00:00.000Z'},audit)));
   const bob=env.authenticatedContext('bob').firestore();
   await assertFails(getDoc(doc(bob,'users/alice/jobs/circle')));
   await assertFails(setDoc(doc(bob,'users/alice/jobs/circle'),{id:'nope'}));
@@ -46,7 +47,8 @@ test('two devices for one account see a job, an offline edit, and a photo',async
   const deviceB=env.authenticatedContext(uid).firestore();
   const seen=[];
   const stop=onSnapshot(doc(deviceB,'users/'+uid+'/jobs/circle'),function(snap){if(snap.exists())seen.push(snap.data().form.al[0].db)});
-  await setDoc(doc(deviceA,'users/'+uid+'/jobs/circle'),{id:'circle',job:{id:'circle',addr:'1 Circle St, Yamba NSW 2464',updated:'2026-11-09T01:00:00.000Z',agent:'RWY'},form:{updated:'2026-11-09T01:00:00.000Z',agent:'RWY',al:[{db:'80'}]},updated:'2026-11-09T01:00:00.000Z'});
+  const audit={deviceId:'dev-test',appVersion:'2.74.0 (20261212)',writtenAt:'2026-12-12T00:00:00.000Z'};
+  await setDoc(doc(deviceA,'users/'+uid+'/jobs/circle'),Object.assign({id:'circle',job:{id:'circle',addr:'1 Circle St, Yamba NSW 2464',updated:'2026-11-09T01:00:00.000Z',agent:'RWY'},form:{updated:'2026-11-09T01:00:00.000Z',agent:'RWY',al:[{db:'80'}]},updated:'2026-11-09T01:00:00.000Z'},audit));
   await new Promise(function(r){setTimeout(r,400)});
   assert.ok(seen.includes('80'));
   let box=sync.queueOp([],{op:'job',id:'circle'});
@@ -59,7 +61,7 @@ test('two devices for one account see a job, an offline edit, and a photo',async
   assert.equal(merged.forms.circle.al[0].db,'99.5');
   const sent=sync.drainOps(held.keep,true);
   assert.equal(sent.send.length,1);
-  await setDoc(doc(deviceA,'users/'+uid+'/jobs/circle'),{id:'circle',job:merged.jobs.find(j=>j.id==='circle'),form:merged.forms.circle,updated:'2026-11-09T03:00:00.000Z'});
+  await setDoc(doc(deviceA,'users/'+uid+'/jobs/circle'),Object.assign({id:'circle',job:merged.jobs.find(j=>j.id==='circle'),form:merged.forms.circle,updated:'2026-11-09T03:00:00.000Z'},audit));
   await new Promise(function(r){setTimeout(r,400)});
   assert.ok(seen.includes('99.5'));
   const older=sync.reconcile(local,{jobs:[{id:'circle',addr:'1 Circle St, Yamba NSW 2464',updated:'2026-11-08T00:00:00.000Z',agent:'Old',ident:'',due:'2026-11-09'}],forms:{circle:{updated:'2026-11-08T00:00:00.000Z',agent:'Old',alarms:1,al:[{db:'1'}]}},photos:[],tombstones:[]});
@@ -71,6 +73,7 @@ test('two devices for one account see a job, an offline edit, and a photo',async
   assert.equal(photo.exists(),true);
   assert.equal(photo.data().b64,'AQIDBAU=');
   assert.equal(sync.photoFits(900000),false);
+  await assertFails(setDoc(doc(deviceA,'users/'+uid+'/jobs/circle'),{id:'circle',job:{id:'circle'},form:{done:false},updated:'2026-12-12T01:00:00.000Z'}));
   stop();
 });
 

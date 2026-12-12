@@ -243,8 +243,41 @@ service cloud.firestore {
         || (kind == 'invoices' && validInvoice(agencyId, docId));
     }
 
-    match /users/{userId}/{document=**} {
-      allow read, write: if signedIn() && request.auth.uid == userId;
+    function ownsUser(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+    function jobAudit(data) {
+      return data.deviceId is string
+        && data.deviceId.size() > 0
+        && data.deviceId.size() < 80
+        && data.appVersion is string
+        && data.appVersion.matches('^2\\.(6[7-9]|[7-9][0-9])\\.[0-9]+.*')
+        && (data.writtenAt is timestamp || (data.writtenAt is string && data.writtenAt.size() > 8));
+    }
+    function stickyWorksheet(data) {
+      return data.keys().hasAny(['form'])
+        && data.form is map
+        && data.form.keys().hasAny(['done'])
+        && data.form.done == true
+        && data.form.keys().hasAny(['doneAt'])
+        && data.form.doneAt is string
+        && data.form.doneAt.size() > 8;
+    }
+    match /users/{userId}/jobs/{jobId} {
+      allow read: if ownsUser(userId);
+      allow create: if ownsUser(userId) && jobAudit(request.resource.data);
+      allow update: if ownsUser(userId) && jobAudit(request.resource.data)
+        && (!stickyWorksheet(resource.data) || stickyWorksheet(request.resource.data));
+      allow delete: if ownsUser(userId);
+    }
+    match /users/{userId}/photos/{photoId} {
+      allow read, write: if ownsUser(userId);
+    }
+    match /users/{userId}/tombstones/{tombId} {
+      allow read, write: if ownsUser(userId);
+    }
+    match /users/{userId}/settings/{settingId} {
+      allow read, write: if ownsUser(userId);
     }
 
     match /admins/{uid} {
