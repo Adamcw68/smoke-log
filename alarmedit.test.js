@@ -108,3 +108,15 @@ test('the worksheet uses dropdowns, copies the previous alarm, and patches Basil
   assert.match(sw,/alarmedit\.js/);
   assert.match(html,/src="alarmedit\.js"/);
 });
+
+test('live sync leaves the brand menu alone while it is open',function(){
+  const html=fs.readFileSync('index.html','utf8');
+  const sync=html.slice(html.indexOf('function menuOpen'),html.indexOf('function syncHooks'));
+  assert.match(sync,/function editingField\(\)/);
+  assert.match(sync,/INPUT\|TEXTAREA\|SELECT/);
+  assert.match(sync,/syncPaintHold/);
+  assert.match(sync,/if\(typing\)syncPaintHold=true;else renderJob\(openId\)/);
+  assert.match(html,/editingField\(\)&&document\.activeElement\.tagName==='SELECT'/);
+  assert.match(html,/menuOpen\(t\)/);
+  assert.match(html,/modelChoiceHTML\(cur,i\)/);
+});
