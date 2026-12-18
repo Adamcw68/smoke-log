@@ -441,7 +441,7 @@ parse_Primary(n.content)}catch(l){}a="/EncryptionInfo";n=Qe.find(e,a);if(!n||!n.
 <script src="calpush.js"></script><script src="alarmedit.js"></script><script src="labelread.js"></script><script src="addressfind.js"></script><script src="sheetfill.js"></script><script src="jobrefresh.js"></script><script src="gsignin.js"></script><script src="calpick.js"></script><script src="pdflib.js"></script><script src="transfer.js"></script><script src="firebase-config.js"></script><script src="livesync.js"></script><script src="visittype.js"></script><script src="portaldata.js"></script><script src="certificate.js"></script><script src="invoice.js"></script><script src="requests.js"></script><script src="portaladmin.js"></script>
 <script>'use strict';
 /* Clarence Coast Smoke Alarms – on-site worksheet app. All job data stays on this device (localStorage + IndexedDB for photos). */
-const APP_VERSION='2.75.0 (20261218)';
+const APP_VERSION='2.76.0 (20261218)';
 /* Live Google Calendar sync. Paste an OAuth *Web* client id below. Leave it empty to keep file import only — the app still runs.
    Google Cloud Console: enable the Calendar API, then create an OAuth client (type Web application).
    Authorized JavaScript origins must include the GitHub Pages origin, https://adamcw68.github.io
@@ -838,30 +838,69 @@ function signedCalendarEmail(){
   try{const s=window.CCSASync&&CCSASync.state&&CCSASync.state();if(s&&s.user&&s.user.email)return String(s.user.email).trim().toLowerCase()}catch(e){}
   return String(GCAL.ownerEmail||'').trim().toLowerCase()}
 function calendarLoginHint(){return window.CCSACalPick?CCSACalPick.loginHint(signedCalendarEmail()):''}
+function sharedCalendarChoice(){
+  return window.CCSACalPick?CCSACalPick.defaultChoice(signedCalendarEmail()):{id:GCAL_ID,summary:'Smoke alarm calendar',source:'default'};
+}
+function personalCalendar(id){
+  if(window.CCSACalPick)return CCSACalPick.isPersonal(id,signedCalendarEmail(),GCAL.calendars||[]);
+  const value=String(id||'').trim().toLowerCase();
+  if(!value||value===String(GCAL_ID).toLowerCase())return false;
+  if(value==='primary')return true;
+  const email=signedCalendarEmail();
+  return !!email&&value===email;
+}
+function personalCalendarMessage(){
+  return window.CCSACalPick&&CCSACalPick.BLOCK_MSG||'The personal calendar is not used. Smoke alarms stay on the smoke alarm calendar.';
+}
+function notePersonalCalendar(){GCAL.lastOk=false;GCAL.lastMsg=personalCalendarMessage();gcalSave()}
 function activeCalendarChoice(){
   const email=signedCalendarEmail();
-  if(GCAL.calendarId&&(!email||GCAL.ownerEmail===email))return {id:GCAL.calendarId,summary:GCAL.calendarSummary||GCAL.calendarId};
   const saved=email&&window.CCSACalPick?CCSACalPick.recall(localStorage,email):null;
-  if(saved)return saved;
-  if(!email||!window.CCSACalPick)return {id:GCAL_ID,summary:'Smoke alarm calendar'};
-  return CCSACalPick.defaultChoice(email)}
+  if(window.CCSACalPick)CCSACalPick.migrateStore(localStorage,GCAL.calendars||[]);
+  let choice=null;
+  if(GCAL.calendarId&&(!email||!GCAL.ownerEmail||GCAL.ownerEmail===email))choice={id:GCAL.calendarId,summary:GCAL.calendarSummary||GCAL.calendarId};
+  const wasPersonal=!!(choice&&personalCalendar(choice.id));
+  const replacedPersonal=!!(saved&&saved.replaced);
+  if(wasPersonal)choice=null;
+  if(!choice&&saved&&!personalCalendar(saved.id))choice=saved;
+  let settled=window.CCSACalPick?CCSACalPick.settle(choice,email,GCAL.calendars||[]):(choice||sharedCalendarChoice());
+  if(!settled.id||personalCalendar(settled.id))settled=sharedCalendarChoice();
+  if(!GCAL.calendarId||wasPersonal||GCAL.calendarId!==settled.id||personalCalendar(GCAL.calendarId)){
+    const hadId=!!GCAL.calendarId;
+    GCAL.calendarId=settled.id;GCAL.calendarSummary=settled.summary||settled.id;
+    if(email)GCAL.ownerEmail=email;
+    if(wasPersonal||settled.blocked||(replacedPersonal&&!hadId))notePersonalCalendar();
+    else gcalSave();
+    if(email&&window.CCSACalPick)CCSACalPick.remember(localStorage,email,{id:settled.id,summary:GCAL.calendarSummary,updated:choice&&choice.updated});
+  }
+  return {id:settled.id,summary:settled.summary||settled.id};
+}
 function activeCalendarId(){return activeCalendarChoice().id}
 function applySignedCalendar(){
-  const email=signedCalendarEmail();if(!email||!window.CCSACalPick)return;
-  if(GCAL.ownerEmail===email&&GCAL.calendarId)return;
-  const saved=CCSACalPick.recall(localStorage,email)||CCSACalPick.defaultChoice(email);
-  GCAL.ownerEmail=email;GCAL.calendarId=saved.id;GCAL.calendarSummary=saved.summary||saved.id;gcalSave()}
+  const email=signedCalendarEmail();
+  if(!email){activeCalendarChoice();return}
+  const saved=window.CCSACalPick?CCSACalPick.recall(localStorage,email):null;
+  if(window.CCSACalPick)CCSACalPick.migrateStore(localStorage,GCAL.calendars||[]);
+  if(GCAL.ownerEmail===email&&GCAL.calendarId&&!personalCalendar(GCAL.calendarId))return;
+  const wasPersonal=!!(GCAL.calendarId&&personalCalendar(GCAL.calendarId));
+  const hadId=!!GCAL.calendarId;
+  const settled=window.CCSACalPick?CCSACalPick.settle(saved&&!personalCalendar(saved.id)?saved:null,email,GCAL.calendars||[]):sharedCalendarChoice();
+  GCAL.ownerEmail=email;GCAL.calendarId=settled.id;GCAL.calendarSummary=settled.summary||settled.id;
+  if(wasPersonal||settled.blocked||(saved&&saved.replaced&&!hadId))notePersonalCalendar();else gcalSave();
+  if(window.CCSACalPick)CCSACalPick.remember(localStorage,email,{id:settled.id,summary:settled.summary});
+}
 function rememberCalendarChoice(choice){
   if(!choice||!choice.id)return;
   const email=signedCalendarEmail();
-  GCAL.ownerEmail=email||GCAL.ownerEmail||'';GCAL.calendarId=String(choice.id);GCAL.calendarSummary=choice.summary||choice.id;gcalSave();
-  if(email&&window.CCSACalPick)CCSACalPick.remember(localStorage,email,choice);
-  const real=(GCAL.calendars||[]).filter(c=>c.primary)[0];
-  if(real&&(choice.id===real.id)){let moved=false;JOBS.forEach(j=>{if(j&&j.calCalendarId==='primary'){j.calCalendarId=real.id;moved=true}});if(moved)save(LS.jobs,JOBS)}
-  if(email&&window.CCSASync&&CCSASync.saveCalendarChoice)CCSASync.saveCalendarChoice({id:choice.id,summary:choice.summary||choice.id,updated:choice.updated||new Date().toISOString()}).catch(()=>{})}
-function jobPatchCalendar(job){return window.CCSACalPick?CCSACalPick.patchCalendarId(job,activeCalendarId(),GCAL.calendars||[]):((job&&job.calCalendarId)||activeCalendarId())}
-function jobMayPatch(job){return window.CCSACalPick?CCSACalPick.mayPatch(job,activeCalendarId(),GCAL.calendars||[]):true}
-function stampJobCalendar(job,calendarId){if(job&&calendarId&&!job.calCalendarId)job.calCalendarId=calendarId}
+  const settled=window.CCSACalPick?CCSACalPick.settle(choice,email,GCAL.calendars||[]):(personalCalendar(choice.id)?Object.assign(sharedCalendarChoice(),{blocked:true,error:personalCalendarMessage()}):{id:String(choice.id),summary:choice.summary||choice.id,blocked:false});
+  if(!settled.id||personalCalendar(settled.id))return;
+  if(settled.blocked)GCAL.lastOk=false,GCAL.lastMsg=settled.error||personalCalendarMessage();
+  GCAL.ownerEmail=email||GCAL.ownerEmail||'';GCAL.calendarId=String(settled.id);GCAL.calendarSummary=settled.summary||settled.id;gcalSave();
+  if(email&&window.CCSACalPick)CCSACalPick.remember(localStorage,email,{id:settled.id,summary:settled.summary||settled.id,updated:choice.updated});
+  if(email&&window.CCSASync&&CCSASync.saveCalendarChoice)CCSASync.saveCalendarChoice({id:settled.id,summary:settled.summary||settled.id,updated:choice.updated||new Date().toISOString()}).catch(()=>{})}
+function jobPatchCalendar(job){return window.CCSACalPick?CCSACalPick.patchCalendarId(job,activeCalendarId(),GCAL.calendars||[],signedCalendarEmail()):(personalCalendar((job&&job.calCalendarId)||activeCalendarId())?'':((job&&job.calCalendarId)||activeCalendarId()))}
+function jobMayPatch(job){return window.CCSACalPick?CCSACalPick.mayPatch(job,activeCalendarId(),GCAL.calendars||[],signedCalendarEmail()):!personalCalendar((job&&job.calCalendarId)||activeCalendarId())}
+function stampJobCalendar(job,calendarId){if(job&&calendarId&&!job.calCalendarId&&!personalCalendar(calendarId))job.calCalendarId=calendarId}
 let CAL_PULL='';
 function pullRemoteCalendarChoice(){
   if(!window.CCSASync||!CCSASync.state||!CCSASync.loadCalendarChoice)return;
@@ -870,7 +909,17 @@ function pullRemoteCalendarChoice(){
   CAL_PULL=uid;
   CCSASync.loadCalendarChoice().then(remote=>{
     if(!remote||!remote.id||!window.CCSACalPick)return;
-    const local=CCSACalPick.recall(localStorage,email);
+    const who=signedCalendarEmail()||email;
+    const personal=!!(remote.migrated||remote.replaced||CCSACalPick.isPersonal(remote.id,who,GCAL.calendars||[]));
+    if(personal){
+      const local=CCSACalPick.recall(localStorage,who);
+      const keep=local&&local.id&&!CCSACalPick.isPersonal(local.id,who,GCAL.calendars||[])&&local.source!=='migrated';
+      rememberCalendarChoice(keep?local:CCSACalPick.defaultChoice(who));
+      if(!keep)notePersonalCalendar();
+      if(onList())renderList();
+      return;
+    }
+    const local=CCSACalPick.recall(localStorage,who);
     if(local&&local.updated&&remote.updated&&local.updated>remote.updated)return;
     rememberCalendarChoice(remote);if(onList())renderList()}).catch(()=>{CAL_PULL=''})}
 function scopeAllowsWrite(scope){const s=String(scope||'');if(!s)return true;const p=s.split(/\s+/);return p.indexOf(GCAL_SCOPE)>=0||p.indexOf('https://www.googleapis.com/auth/calendar')>=0}
@@ -896,7 +945,9 @@ function requestToken(prompt){
     gcalErr=err=>{const type=err&&err.type||'unknown';finish(rej,Object.assign(new Error(err&&err.message||type),{type}))};
     try{const hint=calendarLoginHint();const req={prompt:prompt==null?'':prompt,include_granted_scopes:true};if(hint)req.login_hint=hint;client.requestAccessToken(req)}catch(e){finish(rej,e)}})}
 function gcalEventsURL(page){
-  const u=new URL('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(activeCalendarId())+'/events');
+  const cal=activeCalendarId();
+  if(!cal||personalCalendar(cal))throw new Error(personalCalendarMessage());
+  const u=new URL('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(cal)+'/events');
   const now=Date.now();
   u.searchParams.set('singleEvents','true');u.searchParams.set('orderBy','startTime');u.searchParams.set('showDeleted','false');u.searchParams.set('maxResults','2500');
   u.searchParams.set('timeMin',new Date(now-30*86400000).toISOString());u.searchParams.set('timeMax',new Date(now+180*86400000).toISOString());
@@ -920,7 +971,7 @@ function friendlyCalErr(e){
   if(t==='popup_failed_to_open'||t==='popup_closed')return 'Google sign-in was closed. Tap Connect Google Calendar to try again.';
   if(e&&e.code===401)return 'Google sign-in expired. Tap Connect Google Calendar.';
   if(e&&e.code===403)return 'This Google account cannot read the shared calendar, or the Calendar API is not enabled.';
-  if(e&&e.code===404)return 'That calendar was not found for this Google account.';
+  if(e&&e.code===404)return activeCalendarId()===GCAL_ID&&window.CCSACalPick?CCSACalPick.MISSING_MSG:'That calendar was not found for this Google account.';
   if(/failed to fetch|networkerror|offline|internet/i.test(m))return 'No internet. Import a calendar file instead.';
   return m}
 async function syncFromGoogle(opts){
@@ -992,7 +1043,7 @@ function calBarHTML(){
 function calendarPickerHTML(){
   if(!gcalLive()||!GCAL.connected)return '';
   const choice=activeCalendarChoice();
-  const rows=window.CCSACalPick?CCSACalPick.withChoice(GCAL.calendars||[],choice):[choice];
+  const rows=window.CCSACalPick?CCSACalPick.pickerRows(GCAL.calendars||[],choice,signedCalendarEmail()):[choice];
   const opts=rows.map(c=>`<option value="${esc(c.id)}"${c.id===choice.id?' selected':''}>${esc(c.summary||c.id)}</option>`).join('');
   return `<label class="calpick">Calendar<select id="calpick" aria-label="Calendar">${opts}</select></label><button type="button" class="btn" id="calchoose">Choose calendar</button>`}
 function bindCalendarControls(){
@@ -1002,7 +1053,7 @@ function bindCalendarControls(){
   if($('#caloff'))$('#caloff').onclick=disconnectGcal;
   if($('#calwrite'))$('#calwrite').onclick=allowCalendarWrite;
   if($('#calarch'))$('#calarch').onclick=syncArchivedCalendar;
-  const pick=$('#calpick');if(pick)pick.onchange=()=>{const id=pick.value;const row=(GCAL.calendars||[]).find(c=>c.id===id);rememberCalendarChoice({id,summary:row&&row.summary||(pick.selectedOptions[0]&&pick.selectedOptions[0].textContent)||id});toast('Calendar set to '+(GCAL.calendarSummary||id))};
+  const pick=$('#calpick');if(pick)pick.onchange=()=>{const id=pick.value;const row=(GCAL.calendars||[]).find(c=>c.id===id);const choice={id,summary:row&&row.summary||(pick.selectedOptions[0]&&pick.selectedOptions[0].textContent)||id};if(personalCalendar(id)){rememberCalendarChoice(sharedCalendarChoice());toast(personalCalendarMessage());if(!location.hash||location.hash==='#')renderList();return}rememberCalendarChoice(choice);toast('Calendar set to '+(GCAL.calendarSummary||id))};
   const choose=$('#calchoose');if(choose)choose.onclick=chooseCalendar}
 async function loadCalendarList(token){
   if(!token)return false;
@@ -1013,8 +1064,15 @@ async function loadCalendarList(token){
   GCAL.calendars=items;GCAL.listMsg='';
   const email=signedCalendarEmail();
   const saved=email&&window.CCSACalPick?CCSACalPick.recall(localStorage,email):null;
-  if(!saved){const choice=window.CCSACalPick?CCSACalPick.chooseFromList(email,items):activeCalendarChoice();rememberCalendarChoice(choice)}
-  else{GCAL.ownerEmail=email;GCAL.calendarId=saved.id;GCAL.calendarSummary=saved.summary;gcalSave()}
+  if(window.CCSACalPick)CCSACalPick.migrateStore(localStorage,items);
+  const savedPersonal=!!(saved&&(saved.source==='migrated'||personalCalendar(saved.id)));
+  const savedOk=saved&&!savedPersonal;
+  if(!savedOk){
+    const choice=window.CCSACalPick?CCSACalPick.chooseFromList(email,items):sharedCalendarChoice();
+    if(choice.missing){GCAL.lastOk=false;GCAL.lastMsg=choice.error||(window.CCSACalPick&&CCSACalPick.MISSING_MSG)||personalCalendarMessage()}
+    else if(savedPersonal)notePersonalCalendar();
+    rememberCalendarChoice(choice);
+  }else{GCAL.ownerEmail=email;GCAL.calendarId=saved.id;GCAL.calendarSummary=saved.summary;gcalSave()}
   return true}
 async function chooseCalendar(){
   const b=$('#calchoose');if(b){b.disabled=true;b.textContent='Loading calendars…'}
@@ -1026,7 +1084,7 @@ async function chooseCalendar(){
     if(!ok||!(GCAL.calendars||[]).length)throw new Error(GCAL.listMsg||'No calendars were listed for this Google account.');
     toast('Choose a calendar');if(!location.hash||location.hash==='#')render()}
   catch(e){toast(friendlyCalErr(e));if(b){b.disabled=false;b.textContent='Choose calendar'}}}
-function gcalEventUrl(id,query,calendarId){const u='https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendarId||activeCalendarId())+'/events/'+encodeURIComponent(id);return query?u+'?'+query:u}
+function gcalEventUrl(id,query,calendarId){const cal=calendarId||activeCalendarId();if(!cal||personalCalendar(cal))throw new Error(personalCalendarMessage());const u='https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(cal)+'/events/'+encodeURIComponent(id);return query?u+'?'+query:u}
 function flushWorksheet(root,f){if(!root||!f)return;root.querySelectorAll('[data-path]').forEach(t=>{if(!t.dataset.path)return;setPath(f,t.dataset.path,t.type==='checkbox'?t.checked:t.value)});save(LS.forms,FORMS)}
 function rememberCalEvent(ev){if(!ev||!ev.id)return;const row={id:String(ev.id),summary:ev.summary||'',location:ev.location||'',description:typeof ev.description==='string'?ev.description:'',colorId:ev.colorId||'',iso:ev.iso,start:Date.parse(ev.iso)||ev.start||0,jobId:ev.jobId||null,dupKey:ev.dupKey||null,jobKey:ev.jobKey||null};const i=CAL_EVENTS.findIndex(x=>x.id===row.id);if(i>=0)CAL_EVENTS[i]=Object.assign({},CAL_EVENTS[i],row);else CAL_EVENTS.push(row);CAL_EVENTS.sort((a,b)=>(a.start||0)-(b.start||0));save(LS_CALEV,CAL_EVENTS)}
 let CAL_REVIEW={},CAL_NOTE={};
@@ -1062,8 +1120,10 @@ async function updateJobFromCalendar(id){
   }
   const target=JobRefresh.resolveRefreshTarget(j,CAL_EVENTS,(job,ev)=>eventMatchesJob(job,ev));
   if(!target.ok){say(target.message);return}
+  if(personalCalendar(j.calCalendarId)||personalCalendar(activeCalendarId())){say(personalCalendarMessage()+' Nothing was read or changed.');return}
   if(!jobMayPatch(j)){say('This job belongs to a different calendar. Nothing was changed.');return}
   const cal=jobPatchCalendar(j);
+  if(!cal||personalCalendar(cal)){say(personalCalendarMessage()+' Nothing was read or changed.');return}
   flushWorksheet($('main'),f);
   if(btn){btn.disabled=true;btn.textContent='Reading calendar…'}
   try{
@@ -1129,7 +1189,7 @@ async function pushArchivedIds(ids){
     const results=[];
     for(const j of targets){
       const gen=j._calGen||0;
-      if(!jobMayPatch(j)){const skipped={ok:false,pending:false,status:'other-calendar',reason:'This job stays on the calendar it was imported from.'};markCalPush(j.id,skipped);results.push(skipped);continue}
+      if(!jobMayPatch(j)){const personal=personalCalendar(j&&j.calCalendarId);const skipped={ok:false,pending:false,status:personal?'personal-calendar':'other-calendar',reason:personal?personalCalendarMessage()+' This job was not changed.':'This job stays on the calendar it was imported from.'};markCalPush(j.id,skipped);results.push(skipped);continue}
       const cal=jobPatchCalendar(j);
       const res=await CCSACal.syncVisit({job:j,form:FORMS[j.id]||null,events:CAL_EVENTS,matches:eventMatchesJob,palette,offline:typeof navigator!=='undefined'&&navigator.onLine===false,transport:{
         get:id=>gcalJSON(gcalEventUrl(id,'',cal),{headers:{Authorization:'Bearer '+token}}),
@@ -1163,7 +1223,7 @@ async function pushBasilIds(ids){
     catch(e){targets.forEach(j=>markCalPush(j.id,{ok:false,pending:true,status:'error',error:e.message}));save(LS.jobs,JOBS);return {results:[],summary:'Calendar colour was not changed. '+(e.message||'Tick Job done again to try the colour.')}}
     const results=[];
     for(const j of targets){
-      if(!jobMayPatch(j)){const skipped={ok:false,pending:false,status:'other-calendar',reason:'This job stays on the calendar it was imported from.'};markCalPush(j.id,skipped);results.push(skipped);continue}
+      if(!jobMayPatch(j)){const personal=personalCalendar(j&&j.calCalendarId);const skipped={ok:false,pending:false,status:personal?'personal-calendar':'other-calendar',reason:personal?personalCalendarMessage()+' This job was not changed.':'This job stays on the calendar it was imported from.'};markCalPush(j.id,skipped);results.push(skipped);continue}
       const res=await CCSACal.syncBasilColour({job:j,form:FORMS[j.id]||null,events:CAL_EVENTS,matches:eventMatchesJob,palette,offline:typeof navigator!=='undefined'&&navigator.onLine===false,transport:gcalWriteTransport(token,jobPatchCalendar(j))});
       const cur=JOBS.find(x=>x.id===j.id);
       if(!cur||!isDone(cur)){results.push({ok:false,pending:false,status:'not-complete'});continue}
@@ -2520,6 +2580,7 @@ async function calendarForPortalJob(job){
   const body={summary:(job.addr||'Smoke alarm service')+(job.agent?' · '+job.agent:''),location:job.addr||'',description:'Agency portal request. Access details stay on this phone.',start:{dateTime:local,timeZone:'Australia/Sydney'},end:{dateTime:end,timeZone:'Australia/Sydney'}};
   try{
     const cal=activeCalendarId();
+    if(!cal||personalCalendar(cal))return {ok:false,message:personalCalendarMessage()+' Nothing was sent to Google Calendar.'};
     const created=await gcalJSON('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(cal)+'/events?sendUpdates=none',{method:'POST',headers:{Authorization:'Bearer '+GCAL.token,'Content-Type':'application/json'},body:JSON.stringify(body)});
     if(created&&created.id){stampJobCalendar(job,cal);rememberCalEvent({id:created.id,summary:body.summary,location:body.location,description:body.description,iso:local+'+10:00',start:Date.parse(local)});save(LS.jobs,JOBS)}
     return {ok:true,message:'Added to the calendar. The access phone was not put on the event.'};
@@ -2589,6 +2650,7 @@ function render(){document.body.classList.remove('libmode');const h=decodeURICom
 function renderInvoices(){document.body.classList.remove('libmode');clearHead();$('#ttl').textContent='Invoices';$('#hbtn').textContent='‹ Jobs';$('#hbtn').className='back';$('#hbtn').onclick=()=>{location.hash=''};$('main').innerHTML='<div id="invoiceapp"></div>';$('#bar').innerHTML='';if(window.CCSAInvoice)CCSAInvoice.mount($('#invoiceapp'),{getJobs:function(){return JOBS},getForms:function(){return FORMS},storage:localStorage,toast:toast})}
 window.addEventListener('hashchange',render);
 document.addEventListener('DOMContentLoaded',()=>{
+  try{activeCalendarChoice()}catch(e){console.warn(e)}
   $('#file').onchange=e=>{const fl=[...e.target.files],md=IMPMODE;IMPMODE='add';e.target.value='';if(fl.length)importFiles(fl,md)};
   $('#xfer').onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)importWorksheetFile(f)};
   $('#calfile').onchange=e=>{const fl=[...e.target.files];e.target.value='';if(fl.length)importFiles(fl,'add')};

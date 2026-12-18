@@ -204,6 +204,28 @@ test('archiving does not drop a photo that is still stored for that job',functio
   assert.equal(out.jobs[0].arch,'2026-11-09T04:00:00.000Z');
 });
 
+test('a saved personal calendar becomes the smoke alarm calendar and is never primary',function(){
+  const shared='a7rbih2gfr6rcfol434u08lt4k@group.calendar.google.com';
+  const primary=sync.acceptedCalendar({id:'primary',summary:'Primary calendar'},'bearus69@gmail.com');
+  assert.equal(primary.id,shared);
+  assert.equal(primary.blocked,true);
+  assert.match(primary.error,/personal calendar is not used/);
+  assert.notEqual(primary.id,'primary');
+  const email=sync.acceptedCalendar({id:'bearus69@gmail.com',summary:'Adam'},'bearus69@gmail.com');
+  assert.equal(email.id,shared);
+  assert.equal(email.blocked,true);
+  assert.equal(sync.acceptedCalendar(null,'craig@clarencecoastsmokealarms.com.au').id,shared);
+  assert.equal(sync.acceptedCalendar(null).blocked,false);
+  const jobs='craig-jobs@group.calendar.google.com';
+  assert.equal(sync.acceptedCalendar({id:jobs,summary:'Craig jobs'},'craig@clarencecoastsmokealarms.com.au').id,jobs);
+  assert.equal(sync.acceptedCalendar({id:jobs}).blocked,false);
+  require('./calpick.js');
+  const picked=sync.acceptedCalendar({id:'craig@clarencecoastsmokealarms.com.au',summary:'Craig'},'craig@clarencecoastsmokealarms.com.au');
+  assert.equal(picked.id,shared);
+  assert.equal(picked.blocked,true);
+  assert.equal(sync.acceptedCalendar({id:'primary'}).id,shared);
+});
+
 test('offline edits stay queued until the device is online',function(){
   let box=[];
   box=sync.queueOp(box,{op:'job',id:'a'});

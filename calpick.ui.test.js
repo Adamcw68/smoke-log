@@ -73,7 +73,7 @@ test('each signed-in technician keeps their own calendar, and the picker survive
   assert.match(seeded.label,/Calendar/);
   assert.equal(seeded.button,'Choose calendar');
   assert.equal(seeded.adamDefault,'a7rbih2gfr6rcfol434u08lt4k@group.calendar.google.com');
-  assert.equal(seeded.craigDefault,'primary');
+  assert.equal(seeded.craigDefault,'a7rbih2gfr6rcfol434u08lt4k@group.calendar.google.com');
   assert.equal(seeded.craigMay,true);
   assert.equal(seeded.adamMay,false);
   assert.equal(seeded.stamped,'craig-jobs@group.calendar.google.com');
@@ -85,7 +85,10 @@ test('each signed-in technician keeps their own calendar, and the picker survive
     window.scrollTo(0,Math.max(0,el.getBoundingClientRect().top+window.scrollY-150));
   });
   await page.screenshot({path:path.join(ART,'calendar_picker_phone.png')});
-  await page.select('#calpick','craig@clarencecoastsmokealarms.com.au');
+  const options=await page.$$eval('#calpick option',els=>els.map(el=>el.value));
+  assert.equal(options.includes('craig@clarencecoastsmokealarms.com.au'),false);
+  assert.equal(options.includes('primary'),false);
+  assert.equal(options.includes('a7rbih2gfr6rcfol434u08lt4k@group.calendar.google.com'),true);
   await page.reload({waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>typeof activeCalendarId==='function'&&document.querySelector('#calpick'),{timeout:60000});
   const kept=await page.evaluate(()=>{
@@ -93,8 +96,28 @@ test('each signed-in technician keeps their own calendar, and the picker survive
     const adam=CCSACalPick.defaultChoice('bearus69@gmail.com');
     return {selected:document.querySelector('#calpick').value,saved:craig.id,adam:adam.id,active:activeCalendarId()};
   });
-  assert.equal(kept.selected,'craig@clarencecoastsmokealarms.com.au');
-  assert.equal(kept.saved,'craig@clarencecoastsmokealarms.com.au');
-  assert.equal(kept.active,'craig@clarencecoastsmokealarms.com.au');
+  assert.equal(kept.selected,'craig-jobs@group.calendar.google.com');
+  assert.equal(kept.saved,'craig-jobs@group.calendar.google.com');
+  assert.equal(kept.active,'craig-jobs@group.calendar.google.com');
   assert.equal(kept.adam,'a7rbih2gfr6rcfol434u08lt4k@group.calendar.google.com');
+  await page.evaluate(()=>{
+    const craig='craig@clarencecoastsmokealarms.com.au';
+    localStorage.setItem('ccsa.gcal.v1',JSON.stringify({connected:false,token:'',exp:0,lastSync:0,lastTry:0,lastMsg:'',lastOk:true,scope:'',ownerEmail:craig,calendarId:'primary',calendarSummary:'Primary calendar',calendars:[
+      {id:craig,summary:'Craig personal',primary:true},
+      {id:'craig-jobs@group.calendar.google.com',summary:'Craig jobs',primary:false}
+    ]}));
+    localStorage.setItem('ccsa.calpick.v1',JSON.stringify({[craig]:{id:'primary',summary:'Primary calendar',updated:'2020-01-01T00:00:00.000Z'}}));
+  });
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>typeof activeCalendarId==='function',{timeout:60000});
+  const migrated=await page.evaluate(()=>{
+    const craig=CCSACalPick.recall(localStorage,'craig@clarencecoastsmokealarms.com.au');
+    const gcal=JSON.parse(localStorage.getItem('ccsa.gcal.v1')||'{}');
+    return {active:activeCalendarId(),saved:craig&&craig.id,gcal:gcal.calendarId,msg:gcal.lastMsg||''};
+  });
+  assert.equal(migrated.active,'a7rbih2gfr6rcfol434u08lt4k@group.calendar.google.com');
+  assert.equal(migrated.saved,'a7rbih2gfr6rcfol434u08lt4k@group.calendar.google.com');
+  assert.equal(migrated.gcal,'a7rbih2gfr6rcfol434u08lt4k@group.calendar.google.com');
+  assert.match(migrated.msg,/personal calendar is not used/);
+  assert.notEqual(migrated.active,'primary');
 });
