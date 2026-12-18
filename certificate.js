@@ -632,45 +632,200 @@
     const slug=fileSlug(label||'agent');
     return {worksheetFile:'CCSA-worksheets-'+slug+'.pdf',certificateFile:'CCSA-certificates-'+slug+'.pdf'};
   }
-  function expiryLabel(value){
-    const s=String(value||'').trim();
-    const my=/^(\d{1,2})\/(\d{4})$/.exec(s);
-    if(my)return String(my[1]).padStart(2,'0')+'/'+my[2];
-    return safeLine(s);
-  }
-  const FORM_INK=[0,0,0];
-  const FORM_LEFT=30;
-  const FORM_RIGHT=PAGE_W-30;
-  const FORM_LIMIT=776;
+  /* Worksheet v2: 2-page A4 log, five alarms per pair. Another pair is added for alarms 6-10, 11-15, and so on. */
   const FORM_ABN='7063 0700 875';
-  Doc.prototype.rule=function(x,fromTop,w){
-    const y=PAGE_H-fromTop;
-    this.cmd(rgb(FORM_INK)+' RG\n0.6 w\n'+num(x)+' '+num(y)+' m '+num(x+w)+' '+num(y)+' l S\n');
-  };
-  Doc.prototype.frame=function(x,fromTop,w,h){
-    const y=PAGE_H-fromTop-h;
-    this.cmd(rgb(FORM_INK)+' RG\n0.8 w\n'+num(x)+' '+num(y)+' '+num(w)+' '+num(h)+' re S\n');
-  };
-  Doc.prototype.tick=function(x,fromTop,s){
-    const y=PAGE_H-fromTop-s;
-    this.cmd(rgb(FORM_INK)+' RG\n0.7 w\n'+num(x)+' '+num(y)+' '+num(s)+' '+num(s)+' re S\n');
-  };
-  Doc.prototype.ring=function(x,fromTop,w,h,tag){
-    const name=ascii(tag||'').replace(/[^A-Za-z0-9]+/g,'');
-    if(name)this.cmd('% circle:'+name+'\n');
-    const rx=w/2,ry=h/2,cx=x+rx,cy=PAGE_H-fromTop-ry,k=0.5522847498;
-    const c=function(x1,y1,x2,y2,x3,y3){return num(x1)+' '+num(y1)+' '+num(x2)+' '+num(y2)+' '+num(x3)+' '+num(y3)+' c\n'};
-    this.cmd(rgb(FORM_INK)+' RG\n0.9 w\n'+num(cx)+' '+num(cy+ry)+' m\n'
-      +c(cx+k*rx,cy+ry,cx+rx,cy+k*ry,cx+rx,cy)
-      +c(cx+rx,cy-k*ry,cx+k*rx,cy-ry,cx,cy-ry)
-      +c(cx-k*rx,cy-ry,cx-rx,cy-k*ry,cx-rx,cy)
-      +c(cx-rx,cy+k*ry,cx-k*rx,cy+ry,cx,cy+ry)
-      +'S\n');
-  };
-  function formLogo(doc,x,fromTop,size){
-    const inset=1;
-    const y=PAGE_H-(fromTop+inset)-(size-inset*2);
-    doc.cmd('q\n'+num(size-inset*2)+' 0 0 '+num(size-inset*2)+' '+num(x+inset)+' '+num(y)+' cm\n/Im1 Do\nQ\n');
+  const V2_RED=[215/255,38/255,45/255];
+  const V2_DARK=[43/255,43/255,43/255];
+  const V2_GREY=[107/255,107/255,107/255];
+  const V2_LINE=[201/255,205/255,211/255];
+  const V2_HEAD=[241/255,243/255,245/255];
+  const V2_ALT=[250/255,251/255,252/255];
+  const V2_FIELD=[252/255,252/255,253/255];
+  const V2_BOX=[138/255,143/255,152/255];
+  const V2_ML=28;
+  const V2_MR=PAGE_W-28;
+  const V2_CW=V2_MR-V2_ML;
+  const HELV=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+  const HELV_BOLD=[278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+  function hw(text,size,bold){
+    const table=bold?HELV_BOLD:HELV;
+    let u=0;
+    const s=ascii(text);
+    for(let i=0;i<s.length;i++){
+      const c=s.charCodeAt(i);
+      u+=c>=32&&c<=126?table[c-32]:556;
+    }
+    return u*size/1000;
+  }
+  function v2Chunks(word,size,maxW,bold){
+    if(hw(word,size,bold)<=maxW)return [word];
+    const bits=word.split(/(-)/).filter(Boolean);
+    if(bits.length>1){
+      const out=[];
+      let cur='';
+      bits.forEach(function(bit){
+        const next=cur+bit;
+        if(!cur||hw(next,size,bold)<=maxW)cur=next;
+        else{
+          if(cur)out.push(cur);
+          if(hw(bit,size,bold)<=maxW)cur=bit;
+          else{
+            v2Chunks(bit,size,maxW,bold).forEach(function(part){out.push(part)});
+            cur='';
+          }
+        }
+      });
+      if(cur)out.push(cur);
+      return out;
+    }
+    const out=[];
+    let cur='';
+    for(let i=0;i<word.length;i++){
+      const next=cur+word.charAt(i);
+      if(!cur||hw(next,size,bold)<=maxW)cur=next;
+      else{out.push(cur);cur=word.charAt(i)}
+    }
+    if(cur)out.push(cur);
+    return out;
+  }
+  function v2Pieces(text,size,maxW,bold){
+    const raw=ascii(text).split(/\s+/).filter(Boolean);
+    const words=[];
+    raw.forEach(function(word){v2Chunks(word,size,maxW,bold).forEach(function(part){words.push(part)})});
+    const lines=[];
+    let cur='';
+    words.forEach(function(word){
+      const next=cur?cur+' '+word:word;
+      if(!cur||hw(next,size,bold)<=maxW)cur=next;
+      else{lines.push(cur);cur=word}
+    });
+    if(cur)lines.push(cur);
+    return lines.length?lines:[''];
+  }
+  function v2Text(doc,x,baseline,str,size,bold,color,align){
+    str=ascii(str);
+    if(!str)return;
+    const w=hw(str,size,!!bold);
+    let dx=x;
+    if(align==='c')dx=x-w/2;
+    else if(align==='r')dx=x-w;
+    doc.text(bold?'F2':'F1',size,dx,PAGE_H-baseline-size,str,color||V2_DARK);
+  }
+  function v2Fill(doc,x,y,w,h,color){
+    doc.cmd(rgb(color)+' rg\n'+num(x)+' '+num(y)+' '+num(w)+' '+num(h)+' re f\n');
+  }
+  function v2Stroke(doc,x,y,w,h,color,width){
+    doc.cmd(rgb(color)+' RG\n'+num(width||0.6)+' w\n'+num(x)+' '+num(y)+' '+num(w)+' '+num(h)+' re S\n');
+  }
+  function v2Line(doc,x1,y1,x2,y2,color,width){
+    doc.cmd(rgb(color)+' RG\n'+num(width||0.6)+' w\n'+num(x1)+' '+num(y1)+' m '+num(x2)+' '+num(y2)+' l S\n');
+  }
+  function v2Round(doc,x,y,w,h,r,fill){
+    const fromTop=PAGE_H-(y+h);
+    if(fill){
+      doc.roundPath(x,fromTop,w,h,r);
+      doc.cmd(rgb(fill)+' rg\nf\n');
+    }
+    doc.roundPath(x,fromTop,w,h,r);
+    doc.cmd(rgb(V2_LINE)+' RG\n0.8 w\nS\n');
+  }
+  function v2Logo(doc,x,y,w,h){
+    doc.cmd('q\n'+num(w)+' 0 0 '+num(h)+' '+num(x)+' '+num(y)+' cm\n/Im1 Do\nQ\n');
+  }
+  function tickName(name){
+    return ascii(name).replace(/[^A-Za-z0-9_]+/g,'');
+  }
+  function v2Check(doc,x,y,size,on,name){
+    v2Fill(doc,x,y,size,size,[1,1,1]);
+    v2Stroke(doc,x,y,size,size,V2_BOX,0.7);
+    if(!on)return;
+    const id=tickName(name);
+    if(id)doc.cmd('% tick:'+id+'\n');
+    const x1=x+size*0.22,y1=y+size*0.46;
+    const x2=x+size*0.42,y2=y+size*0.22;
+    const x3=x+size*0.80,y3=y+size*0.76;
+    doc.cmd(rgb(V2_RED)+' RG\n1.2 w\n1 J 1 j\n'+num(x1)+' '+num(y1)+' m\n'+num(x2)+' '+num(y2)+' l\n'+num(x3)+' '+num(y3)+' l\nS\n');
+  }
+  function v2Tick(doc,x,y,label,on,name,size,fs){
+    size=size||9;
+    fs=fs||7.5;
+    v2Check(doc,x,y,size,!!on,name);
+    v2Text(doc,x+size+3,y+1.6,label,fs,false,V2_DARK);
+    return x+size+3+hw(label,fs,false);
+  }
+  function v2Field(doc,x,y,w,h){
+    if(w<=0||h<=0)return;
+    v2Fill(doc,x,y,w,h,V2_FIELD);
+    v2Stroke(doc,x,y,w,h,V2_LINE,0.6);
+  }
+  function v2FieldText(doc,x,y,w,h,str,size,opt){
+    opt=opt||{};
+    v2Field(doc,x,y,w,h);
+    str=ascii(str||'').replace(/\s+/g,' ').trim();
+    if(!str||w<8||h<6)return;
+    const pad=opt.pad!=null?opt.pad:3;
+    const maxW=Math.max(4,w-pad*2);
+    const maxH=Math.max(4,h-3);
+    let s=size||8;
+    const min=opt.min||4.5;
+    let lines=v2Pieces(str,s,maxW,false);
+    while(s>min&&(lines.length*(s+0.8)>maxH||lines.some(function(line){return hw(line,s,false)>maxW+0.2}))){
+      s=Math.round((s-0.25)*100)/100;
+      lines=v2Pieces(str,s,maxW,false);
+    }
+    const lh=s+0.7;
+    const block=lines.length*lh;
+    let top=y+h-(Math.max(1.5,(h-block)/2))-s*0.78;
+    const lowest=y+1.4;
+    if(top-(lines.length-1)*lh<lowest)top=lowest+(lines.length-1)*lh;
+    lines.forEach(function(line,i){
+      v2Text(doc,x+pad,top-i*lh,line,s,false,[0,0,0]);
+    });
+  }
+  function v2Section(doc,y,title,sub){
+    v2Fill(doc,V2_ML,y-3,3,12,V2_RED);
+    v2Text(doc,V2_ML+8,y,title,9,true,V2_DARK);
+    if(sub)v2Text(doc,V2_ML+12+hw(title,9,true),y+0.4,sub,6.6,false,V2_GREY);
+    return y-8;
+  }
+  function v2Footer(doc,page,total){
+    v2Text(doc,V2_ML,20,'*1 Australian Standard AS3786 - 1993',6.5,false,V2_GREY);
+    const note='*2 According to Section 186A of the Environmental Planning and Assessment (Smoke Alarm) Regulation 2006 and the Building Code of Australia';
+    let ns=6.5;
+    const room=V2_CW-hw('Worksheet v2  |  Page '+page+' of '+total,6.5,false)-8;
+    while(ns>5&&hw(note,ns,false)>room)ns-=0.25;
+    v2Text(doc,V2_ML,12,note,ns,false,V2_GREY);
+    v2Text(doc,V2_MR,12,'Worksheet v2  |  Page '+page+' of '+total,6.5,false,V2_GREY,'r');
+  }
+  function serviceDateLabel(value){
+    const s=String(value||'').trim();
+    let m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if(m)return m[3]+'/'+m[2]+'/'+m[1];
+    m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+    if(m){
+      const day=+m[1],month=+m[2];
+      if(day>=1&&day<=31&&month>=1&&month<=12)return pad2(day)+'/'+pad2(month)+'/'+m[3];
+    }
+    return '';
+  }
+  function expiryOnly(value){
+    const s=String(value||'').trim();
+    let m=/^(\d{1,2})\/(\d{4})$/.exec(s);
+    if(m){
+      const month=+m[1];
+      if(month>=1&&month<=12)return pad2(month)+'/'+m[2];
+    }
+    m=/^(\d{4})-(\d{2})(?:-\d{2})?$/.exec(s);
+    if(m){
+      const month=+m[2];
+      if(month>=1&&month<=12)return pad2(month)+'/'+m[1];
+    }
+    m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+    if(m){
+      const month=+m[2];
+      if(month>=1&&month<=12)return pad2(month)+'/'+m[3];
+    }
+    return '';
   }
   function chosenPower(power){
     const on={};
@@ -694,271 +849,494 @@
     });
     return on;
   }
-  function ynAnswer(alarm,key){
-    alarm=alarm||{};
-    if(key==='battery'&&[].concat(alarm.power||[]).some(function(p){return /lith/i.test(String(p))}))return 'No';
-    if(key==='cleaned'&&(alarm.isNew||alarm.newAns==='Yes'))return '';
-    const v=alarm.yn&&alarm.yn[key];
+  function alarmEditApi(){
+    if(typeof CCSAAlarm!=='undefined'&&CCSAAlarm.normalizePower)return CCSAAlarm;
+    if(typeof require==='function'){try{return require('./alarmedit.js')}catch(e){return null}}
+    return null;
+  }
+  function sheetApi(){
+    if(typeof SheetFill!=='undefined'&&SheetFill.tenancyForForm)return SheetFill;
+    if(typeof require==='function'){try{return require('./sheetfill.js')}catch(e){return null}}
+    return null;
+  }
+  function isSma4(alarm){
+    return /sma\s*4/i.test(String(alarm&&alarm.model||''));
+  }
+  function powerFlags(alarm){
+    const api=alarmEditApi();
+    const on={};
+    const list=api&&api.normalizePower?api.normalizePower(alarm&&alarm.power):null;
+    if(list)list.forEach(function(p){on[p]=true});
+    else{
+      const chosen=chosenPower(alarm&&alarm.power);
+      Object.keys(chosen).forEach(function(k){if(chosen[k])on[k]=true});
+    }
+    if(isSma4(alarm))on['240v']=true;
+    return on;
+  }
+  function sensorFlags(alarm){
+    return chosenSensor(alarm&&alarm.sensor);
+  }
+  function scrubNote(line,job){
+    let s=ascii(line).replace(/\s+/g,' ').trim();
+    if(!s)return '';
+    [job&&job.contact,job&&job.p1,job&&job.p2].forEach(function(raw){
+      const ban=String(raw||'').trim();
+      if(ban.length<3)return;
+      const re=new RegExp(ban.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'ig');
+      s=s.replace(re,' ');
+    });
+    s=s.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,' ');
+    s=s.replace(/(?:\+?61|0)[ \-]*[2-478](?:[ \-]*\d){8}\b/g,' ');
+    s=s.replace(/\s+/g,' ').trim();
+    if(!s||looksContact(s))return '';
+    return s;
+  }
+  function locationText(alarm){
+    if(!alarm||!alarm.present)return '';
+    if(alarm.room==='Bedroom'){
+      const n=safeLine(alarm.bedno);
+      return n?'Bedroom '+n:'Bedroom';
+    }
+    if(alarm.room==='Other')return safeLine(alarm.other)||'Other';
+    return safeLine(alarm.room);
+  }
+  function asPhotosFlag(form){
+    if(!form)return false;
+    if(form.asPhotosSet)return !!form.asPhotos;
+    if(form.asPhotos)return true;
+    const n=+form.alarms||0;
+    if((form.photos||[]).length)return true;
+    for(let i=0;i<n;i++){
+      if((((form.al||[])[i]||{}).photos||[]).length)return true;
+    }
+    return false;
+  }
+  function visitReasonId(form){
+    if(!form||form.visitKind!=='off')return '';
+    const id=String(form.visitReason||'');
+    if(id==='callout'||id==='replacement'||id==='tenancy'||id==='reattend'||id==='other')return id;
+    return 'callout';
+  }
+  function alarmOutcome(alarm){
+    const data=dataApi();
+    return data&&data.alarmResult?data.alarmResult(alarm):'';
+  }
+  function ynState(alarm,key){
+    if(!alarm||!alarm.present)return '';
+    const yn=alarm.yn||{};
+    const powers=powerFlags(alarm);
+    const isNew=!!(alarm.isNew||alarm.newAns==='Yes');
+    if(key==='new'){
+      if(isNew)return 'Yes';
+      if(alarm.newAns==='No')return 'No';
+      return '';
+    }
+    if(key==='battery'){
+      if(powers.Lithium)return 'N/A';
+      return yn.battery==='Yes'||yn.battery==='No'?yn.battery:'';
+    }
+    if(key==='cleaned'){
+      if(isNew)return 'N/A';
+      return yn.cleaned==='Yes'||yn.cleaned==='No'?yn.cleaned:'';
+    }
+    const v=yn[key];
     return v==='Yes'||v==='No'?v:'';
   }
-  function flowWords(doc,x,y,items,size){
-    let cx=x,cy=y;
-    items.forEach(function(item){
-      const text=item.text;
-      const w=widthOf(text,size,!!item.bold);
-      const fill=item.fill?widthOf(item.fill,size,true)+6:0;
-      const blank=item.blank?40:0;
-      const need=w+fill+blank+8;
-      if(cx>x&&cx+need>FORM_RIGHT){cx=x;cy+=13}
-      doc.text(item.bold?'F2':'F1',size,cx,cy,text,FORM_INK);
-      if(item.on)doc.ring(cx-2,cy-2,w+4,size+5,item.tag||text);
-      cx+=w+2;
-      if(item.fill){
-        doc.text('F2',size,cx+2,cy,item.fill,FORM_INK);
-        doc.rule(cx,cy+size+1,Math.max(widthOf(item.fill,size,true)+4,36));
-        cx+=Math.max(widthOf(item.fill,size,true)+4,36)+4;
-      }else if(item.blank){
-        doc.rule(cx,cy+size+1,36);
-        cx+=40;
-      }
-      cx+=6;
-    });
-    return cy+size+6;
+  function passFail(alarm){
+    const r=alarmOutcome(alarm);
+    if(r==='pass'||r==='replace')return 'Pass';
+    if(r==='fail')return 'Fail';
+    return '';
   }
-  function ynCell(doc,x,y,label,answer,tag,opts){
-    opts=opts||{};
-    doc.text('F1',7.5,x,y,label,FORM_INK);
-    const yesX=x+168,noX=yesX+28;
-    doc.text('F1',7.5,yesX,y,'Yes',FORM_INK);
-    doc.text('F1',7.5,noX,y,'No',FORM_INK);
-    if(answer==='Yes')doc.ring(yesX-2,y-2,18,11,tag+'Yes');
-    if(answer==='No')doc.ring(noX-2,y-2,16,11,tag+'No');
-    if(opts.strike){
-      const name=ascii(tag||'').replace(/[^A-Za-z0-9]+/g,'');
-      if(name)doc.cmd('% strike:'+name+'\n');
-      const lineY=y+5;
-      const lineW=noX+widthOf('No',7.5,false)+2-x;
-      doc.cmd(rgb(FORM_INK)+' RG\n0.9 w\n'+num(x)+' '+num(PAGE_H-lineY)+' m '+num(x+lineW)+' '+num(PAGE_H-lineY)+' l S\n');
+  function actionCodes(alarm){
+    if(!alarm||!alarm.present)return '';
+    const order=['SV','NB','LI','NEW','RO','RFT','RB','RFS','RBP','BP','TMP','RF','NR','SAL'];
+    const codes=[];
+    function add(c){if(order.indexOf(c)>=0&&codes.indexOf(c)<0)codes.push(c)}
+    const powers=powerFlags(alarm);
+    const lith=!!powers.Lithium;
+    const isNew=!!(alarm.isNew||alarm.newAns==='Yes');
+    const yn=alarm.yn||{};
+    if(!isNew&&yn.button==='Yes'&&yn.cleaned==='Yes'&&safeLine(alarm.db))add('SV');
+    if(!lith&&yn.battery==='Yes')add('NB');
+    if(lith)add('LI');
+    if(isNew)add('NEW');
+    String(alarm.codes||alarm.actions||'').split(/[^A-Za-z]+/).forEach(function(raw){add(String(raw||'').toUpperCase())});
+    codes.sort(function(a,b){return order.indexOf(a)-order.indexOf(b)});
+    return codes.join(', ');
+  }
+  function collectNotes(form,job,alarms){
+    const lines=[];
+    String(form&&form.comments||'').split(/\n/).forEach(function(line){
+      const s=scrubNote(line,job);
+      if(s)lines.push(s);
+    });
+    (alarms||[]).forEach(function(a){
+      if(!a||!a.present)return;
+      const adj=safeLine(a.adjacent);
+      if(adj)lines.push('Alarm '+a.n+' adjacent: '+adj);
+      const made=expiryOnly(a.mfd);
+      if(made)lines.push('Alarm '+a.n+' made '+made);
+    });
+    const ladder=safeLine(form&&form.ladder);
+    if(ladder&&['Sm','Med','Lg','XL'].indexOf(ladder)<0)lines.push('Ladder: '+ladder);
+    const beds=String(form&&form.beds||'');
+    if(beds&&['1','2','3','4','5'].indexOf(beds)<0&&+beds>5)lines.push('Bedrooms: '+beds);
+    const levels=String(form&&form.levels||'');
+    if(levels&&['1','2','3'].indexOf(levels)<0&&+levels>3)lines.push('Levels: '+levels);
+    return lines;
+  }
+  function nextDueLabel(job,form,result){
+    const data=dataApi();
+    if(!data||!data.dueOf)return '';
+    const stored=isoDate(job&&job.due);
+    if(stored)return serviceDateLabel(stored);
+    const service=isoDate(form&&form.date);
+    if(form&&form.visitKind==='off'){
+      if(result==='pass'||result==='replace'||isoDate(form.priorDue))return serviceDateLabel(data.dueOf(job,form,service));
+      return '';
     }
+    if(result==='pass'||result==='replace')return serviceDateLabel(data.dueOf(job,form,service));
+    return '';
   }
-  function formFooter(doc){
-    doc.text('F1',7,FORM_LEFT,790,'*1 Australian Standards AS3786 - 1993',FORM_INK);
-    wrap('*2 According to the Section 186A of the Environmental Planning and Assessment (Smoke Alarm) Regulation 2006 and Building Code of Australia',7,FORM_RIGHT-FORM_LEFT,false).forEach(function(line,i){
-      doc.text('F1',7,FORM_LEFT,802+i*9,line,FORM_INK);
-    });
+  function tenancyOfForm(form,job){
+    const sheets=sheetApi();
+    const name=sheets&&sheets.tenancyForForm?sheets.tenancyForForm(form||{},job||{},{}):'';
+    if(name==='Holiday'||name==='Permanent')return name;
+    const raw=String((form&&form.tenancy)||(job&&job.section)||'');
+    if(/^hol/i.test(raw))return 'Holiday';
+    if(/^perm/i.test(raw))return 'Permanent';
+    return '';
   }
-  function formBanner(doc,view,continued){
-    let y=16;
-    if(!continued){
-      formLogo(doc,FORM_LEFT,y,30);
-      doc.text('F2',12,FORM_LEFT+36,y+2,'Clarence Coast Smoke Alarms',FORM_INK);
-      doc.text('F1',7,FORM_LEFT+36,y+16,'ABN '+(view.abn||FORM_ABN),FORM_INK);
-      const boxX=392,boxW=FORM_RIGHT-boxX,boxH=78;
-      doc.frame(boxX,y,boxW,boxH);
-      doc.text('F2',8,boxX+6,y+4,'Office Use Only',FORM_INK);
-      ['Initial Compliance','Certificate','Invoice','Database'].forEach(function(label,i){
-        const row=y+18+i*14;
-        doc.text('F1',7.5,boxX+6,row,label,FORM_INK);
-        doc.tick(boxX+boxW-16,row,8);
-      });
-      y=102;
-      const title='Smoke Alarm Testing & Maintenance Log';
-      doc.text('F2',12,(PAGE_W-widthOf(title,12,true))/2,y,title,FORM_INK);
-      y+=20;
-      if(view.visitLine){
-        doc.text('F2',8,FORM_LEFT,y,view.visitLine,FORM_INK);
-        y+=14;
-      }
-      doc.text('F2',8,FORM_LEFT,y,'Property Identifier',FORM_INK);
-      doc.text('F1',8,FORM_LEFT+92,y,view.ident,FORM_INK);
-      doc.rule(FORM_LEFT+90,y+10,150);
-      doc.text('F2',8,300,y,'Agent',FORM_INK);
-      doc.text('F1',8,336,y,view.agent,FORM_INK);
-      doc.rule(334,y+10,FORM_RIGHT-334);
-      y+=16;
-      doc.text('F2',8,FORM_LEFT,y,'Property Address',FORM_INK);
-      doc.text('F1',8,FORM_LEFT+88,y,view.address,FORM_INK);
-      doc.rule(FORM_LEFT+86,y+10,FORM_RIGHT-FORM_LEFT-86);
-      y+=16;
-      doc.text('F2',8,FORM_LEFT,y,'Technicians Name',FORM_INK);
-      doc.text('F1',8,FORM_LEFT+88,y,view.tech,FORM_INK);
-      doc.rule(FORM_LEFT+86,y+10,170);
-      doc.text('F2',8,310,y,'Date of Service:',FORM_INK);
-      doc.text('F1',8,392,y,view.date,FORM_INK);
-      doc.rule(390,y+10,70);
-      y+=18;
-      doc.text('F2',8,FORM_LEFT,y,'Property Type:',FORM_INK);
-      y=flowWords(doc,FORM_LEFT+78,y,[
-        {text:'House',on:view.ptype==='House',tag:'House'},
-        {text:'Unit',on:view.ptype==='Unit',tag:'Unit'},
-        {text:'Townhouse',on:view.ptype==='Townhouse',tag:'Townhouse'},
-        {text:'Duplex',on:view.ptype==='Duplex',tag:'Duplex'},
-        {text:'Villa',on:view.ptype==='Villa',tag:'Villa'},
-        {text:'Other',on:view.ptype==='Other',tag:'Other',fill:view.ptype==='Other'?view.ptypeOther:''}
-      ],8);
-      doc.text('F2',8,FORM_LEFT,y,'No. of Levels',FORM_INK);
-      let x=FORM_LEFT+72;
-      [1,2,3].forEach(function(n){
-        const label=String(n);
-        doc.text('F1',8,x,y,label,FORM_INK);
-        if(String(view.levels)===label)doc.ring(x-2,y-2,12,12,'L'+label);
-        x+=16;
-      });
-      doc.text('F2',8,x+8,y,'No. of Bedrooms',FORM_INK);
-      x+=98;
-      [1,2,3,4,5].forEach(function(n){
-        const label=String(n);
-        doc.text('F1',8,x,y,label,FORM_INK);
-        if(String(view.beds)===label)doc.ring(x-2,y-2,12,12,'B'+label);
-        x+=16;
-      });
-      y+=16;
-      doc.text('F2',8,FORM_LEFT,y,'No. of Smoke Alarms',FORM_INK);
-      x=FORM_LEFT+108;
-      const count=+view.alarms||0;
-      [1,2,3,4].forEach(function(n){
-        const label=String(n);
-        doc.text('F1',8,x,y,label,FORM_INK);
-        if(count===n)doc.ring(x-2,y-2,12,12,'A'+label);
-        x+=16;
-      });
-      if(count>4){
-        doc.text('F2',9,x+4,y,String(count),FORM_INK);
-        x+=22;
-      }
-      doc.text('F2',8,x+10,y,'Ladder Required',FORM_INK);
-      x+=100;
-      ['Sm','Med','Lg','XL'].forEach(function(label){
-        const w=widthOf(label,8,false);
-        doc.text('F1',8,x,y,label,FORM_INK);
-        if(view.ladder===label)doc.ring(x-2,y-2,w+4,12,'Ladder'+label);
-        x+=w+8;
-      });
-      y+=16;
-      const rowH=16;
-      doc.frame(FORM_LEFT,y,FORM_RIGHT-FORM_LEFT,rowH);
-      doc.text('F2',8,FORM_LEFT+4,y+3,'Smoke Alarm Locations',FORM_INK);
-      doc.cmd(rgb(FORM_INK)+' RG\n0.6 w\n220 '+num(PAGE_H-y)+' m 220 '+num(PAGE_H-y-rowH)+' l S\n');
-      doc.cmd(rgb(FORM_INK)+' RG\n0.6 w\n390 '+num(PAGE_H-y)+' m 390 '+num(PAGE_H-y-rowH)+' l S\n');
-      doc.text('F1',7.5,226,y+4,'As Per Previous',FORM_INK);
-      if(view.asPrev)doc.ring(224,y+2,72,12,'AsPerPrevious');
-      doc.text('F1',7.5,396,y+4,'As Per Photos',FORM_INK);
-      if(view.asPhotos)doc.ring(394,y+2,64,12,'AsPerPhotos');
-      return y+rowH+8;
-    }
-    doc.text('F2',9,FORM_LEFT,y,'Smoke Alarm Testing & Maintenance Log',FORM_INK);
-    doc.text('F1',8,FORM_LEFT,y+14,view.address,FORM_INK);
-    return y+30;
-  }
-  function drawAlarmBlock(doc,alarm,n,y){
-    const h=148;
-    doc.frame(FORM_LEFT,y,FORM_RIGHT-FORM_LEFT,h);
-    const title='Smoke Alarm # '+n+(alarm.isNew||alarm.newAns==='Yes'?'  NEW':'');
-    doc.text('F2',10,FORM_LEFT+6,y+4,title,FORM_INK);
-    doc.text('F1',7,FORM_LEFT+6,y+16,'Please circle correct answer or provide details',FORM_INK);
-    let row=flowWords(doc,FORM_LEFT+6,y+28,[
-      {text:'Location:',bold:true},
-      {text:'Ceiling',on:alarm.mount==='Ceiling',tag:'Ceiling'},
-      {text:'Wall',on:alarm.mount==='Wall',tag:'Wall'},
-      {text:'Hallway',on:alarm.room==='Hallway',tag:'Hallway'},
-      {text:'Entryway',on:alarm.room==='Entryway',tag:'Entryway'},
-      {text:'Bedroom No.',on:alarm.room==='Bedroom',tag:'Bedroom',fill:alarm.room==='Bedroom'?safeLine(alarm.bedno):'',blank:alarm.room!=='Bedroom'},
-      {text:'Lounge',on:alarm.room==='Lounge',tag:'Lounge'},
-      {text:'Dining',on:alarm.room==='Dining',tag:'Dining'},
-      {text:'Laundry',on:alarm.room==='Laundry',tag:'Laundry'},
-      {text:'Other:',on:alarm.room==='Other',tag:'OtherRoom',fill:alarm.room==='Other'?safeLine(alarm.other):'',blank:alarm.room!=='Other'}
-    ],7.5);
-    doc.text('F2',7.5,FORM_LEFT+6,row,'Adjacent:',FORM_INK);
-    doc.text('F1',7.5,FORM_LEFT+52,row,safeLine(alarm.adjacent),FORM_INK);
-    doc.rule(FORM_LEFT+50,row+9,180);
-    row+=14;
-    const powers=chosenPower(alarm.power);
-    const sensors=chosenSensor(alarm.sensor);
-    row=flowWords(doc,FORM_LEFT+6,row,[
-      {text:'Type:',bold:true},
-      {text:'9v',on:!!powers['9v'],tag:'9v'},
-      {text:'240v',on:!!powers['240v'],tag:'240v'},
-      {text:'Ni-Mh',on:!!powers['Ni-Mh'],tag:'NiMh'},
-      {text:'Lithium',on:!!powers.Lithium,tag:'Lithium'},
-      {text:'Ionization',on:!!sensors.Ionization,tag:'Ionization'},
-      {text:'Photo-Electric',on:!!sensors['Photo-Electric'],tag:'PhotoElectric'},
-      {text:'Heat',on:!!sensors.Heat,tag:'Heat'}
-    ],7.5);
-    doc.text('F2',7.5,FORM_LEFT+6,row,'Manufacturer',FORM_INK);
-    doc.text('F1',7.5,FORM_LEFT+62,row,safeLine(alarm.manufacturer),FORM_INK);
-    doc.rule(FORM_LEFT+60,row+9,120);
-    doc.text('F2',7.5,240,row,'Model',FORM_INK);
-    doc.text('F1',7.5,272,row,safeLine(alarm.model),FORM_INK);
-    doc.rule(270,row+9,120);
-    row+=14;
-    doc.text('F2',7.5,FORM_LEFT+6,row,'Decibel output reading',FORM_INK);
-    doc.text('F1',7.5,FORM_LEFT+100,row,safeLine(alarm.db),FORM_INK);
-    doc.rule(FORM_LEFT+98,row+9,36);
-    doc.text('F1',7.5,FORM_LEFT+140,row,'Db @ 3m',FORM_INK);
-    doc.text('F2',7.5,360,row,'Expiry Date',FORM_INK);
-    doc.frame(430,row-1,70,12);
-    doc.text('F1',7.5,434,row,expiryLabel(alarm.expiry),FORM_INK);
-    row+=16;
-    const left=[
-      ['Does it comply with AS3786 *1','comply'],
-      ['Is it located correctly *2','located'],
-      ['Is it firmly affixed','affixed'],
-      ['Has it been cleaned','cleaned']
-    ];
-    const right=[
-      ['New battery installed','battery'],
-      ['Does the test button work','button'],
-      ['Responds to synthetic smoke','smoke'],
-      ['Insect surface spray','insect']
-    ];
-    left.forEach(function(pair,i){
-      ynCell(doc,FORM_LEFT+6,row+i*12,pair[0],ynAnswer(alarm,pair[1]),pair[1]);
-      const key=right[i][1];
-      const answer=key==='insect'?'No':ynAnswer(alarm,key);
-      ynCell(doc,310,row+i*12,right[i][0],answer,key,key==='smoke'?{strike:true}:null);
-    });
-    return y+h+6;
+  function propertyTypeOf(view){
+    const known=['House','Unit','Townhouse','Duplex','Villa','Other'];
+    if(known.indexOf(view.ptype)>=0)return {tick:view.ptype,other:view.ptype==='Other'?view.ptypeOther:''};
+    if(view.ptype)return {tick:'Other',other:view.ptype};
+    return {tick:'',other:''};
   }
   function worksheetView(job,form,abn){
     job=job||{};
     form=form||{};
     const who=party(form.agent||job.agent||'');
     const n=+(form.alarms)||((form.al)||[]).length||0;
+    const alarms=[];
+    for(let i=0;i<n;i++){
+      const src=(form.al||[])[i]||{};
+      alarms.push(Object.assign({},src,{n:i+1,present:true,yn:src.yn||{}}));
+    }
+    const data=dataApi();
+    const result=data&&data.serviceResult?data.serviceResult(Object.assign({},form,{alarms:n,al:alarms})):'';
+    const ten=tenancyOfForm(form,job);
+    const reason=visitReasonId(form);
     return {
       abn:safeLine(abn)||FORM_ABN,
       ident:safeLine(form.ident||job.ident||''),
       agent:who.privateOwner?'Private Owner':(who.agency||safeLine(form.agent||job.agent||'')),
       address:safeLine(form.addr||job.addr||job.street||''),
       tech:safeLine(form.tech||job.tech||''),
-      date:dmy(form.date),
+      date:serviceDateLabel(form.date),
       ptype:safeLine(form.ptype),
       ptypeOther:safeLine(form.ptypeOther),
       levels:form.levels||'',
       beds:form.beds||'',
-      alarms:n,
+      alarmCount:n,
       ladder:safeLine(form.ladder),
       asPrev:!!form.asPrev,
-      asPhotos:!!form.asPhotos,
-      visitLine:visitLine(form),
-      list:(form.al||[]).slice(0,n)
+      asPhotos:asPhotosFlag(form),
+      visitKind:form.visitKind==='off'?'off':'annual',
+      visitReason:reason,
+      visitOther:reason==='other'?safeLine(form.visitOther):'',
+      tenancy:ten,
+      alarms:alarms,
+      notes:collectNotes(form,job,alarms),
+      result:result,
+      nextDue:nextDueLabel(job,form,result),
+      accessTenant:job.visit==='tenant'||form.access==='tenant',
+      accessKeys:job.visit==='keys'||form.access==='keys',
+      accessVacant:job.visit==='vacant'||form.access==='vacant'||form.vacant==='yes',
+      obs:{
+        allPass:result==='pass'&&n>0,
+        anyNew:alarms.some(function(a){return a.isNew||a.newAns==='Yes'}),
+        anyReplace:alarms.some(function(a){return alarmOutcome(a)==='replace'}),
+        callout:form.visitKind==='off'&&reason==='callout'
+      }
     };
+  }
+  function drawV2Page1(doc,view,rows,page,total){
+    doc.cmd('% worksheet-v2\n');
+    const H=PAGE_H,ML=V2_ML,MR=V2_MR,CW=V2_CW;
+    v2Logo(doc,ML,H-64,30,30);
+    v2Text(doc,ML+36,H-46,'Clarence Coast Smoke Alarms',14,true,V2_RED);
+    v2Text(doc,ML+36,H-59,'ABN '+view.abn+'   |   Phone 0412 092 233',8,false,V2_GREY);
+    const bx=MR-150,bw=150,bh=46,by=H-72;
+    v2Round(doc,bx,by,bw,bh,4,null);
+    v2Text(doc,bx+6,by+bh-11,'OFFICE USE ONLY',6.5,true,V2_GREY);
+    [['office_initial','Initial Compliance'],['office_certificate','Certificate'],['office_invoice','Invoice'],['office_database','Database']].forEach(function(pair,i){
+      const col=i%2,row=Math.floor(i/2);
+      v2Tick(doc,bx+6+col*74,by+bh-26-row*13,pair[1],false,pair[0],8,6.6);
+    });
+    let y=H-90;
+    v2Text(doc,PAGE_W/2,y,'Smoke Alarm Testing & Maintenance Log',13,true,V2_DARK,'c');
+    v2Line(doc,ML,y-7,MR,y-7,V2_RED,1.2);
+    y=v2Section(doc,y-24,'JOB DETAILS','');
+    const labW=62;
+    const r1=y;
+    v2Text(doc,ML,r1-11,'Date of service',7.5,true,V2_GREY);
+    v2FieldText(doc,ML+labW,r1-16,80,15,view.date,8);
+    v2Text(doc,ML+labW+84,r1-11,'DD/MM/YYYY',6.5,false,V2_GREY);
+    v2Text(doc,ML+290,r1-11,'Technician',7.5,true,V2_GREY);
+    v2FieldText(doc,ML+290+labW,r1-16,CW-290-labW,15,view.tech,8);
+    const r2=r1-21;
+    v2Text(doc,ML,r2-11,'Property address',7.5,true,V2_GREY);
+    v2FieldText(doc,ML+78,r2-16,CW-78,15,view.address,8);
+    const r3=r2-21;
+    v2Text(doc,ML,r3-11,'Property ID',7.5,true,V2_GREY);
+    v2FieldText(doc,ML+labW,r3-16,120,15,view.ident,8);
+    v2Text(doc,ML+196,r3-11,'Agent',7.5,true,V2_GREY);
+    v2FieldText(doc,ML+222,r3-16,150,15,view.agent,7.5,{min:6});
+    v2Text(doc,ML+382,r3-11,'Tenancy',7.5,true,V2_GREY);
+    let xx=v2Tick(doc,ML+416,r3-14,'PERM',view.tenancy==='Permanent','job_tenancy_perm',9,7.5);
+    v2Tick(doc,xx+10,r3-14,'Holiday',view.tenancy==='Holiday','job_tenancy_holiday',9,7.5);
+    const r4=r3-21;
+    v2Text(doc,ML,r4-11,'Visit type',7.5,true,V2_GREY);
+    const off=view.visitKind==='off';
+    xx=v2Tick(doc,ML+labW,r4-14,'Annual service',!off,'visit_annual',9,7.5);
+    xx=v2Tick(doc,xx+8,r4-14,'Off-annual service visit:',off,'visit_off',9,7);
+    [['callout','Callout / beeping / faulty'],['replacement','Alarm replacement'],['tenancy','Change of tenancy'],['reattend','Re-attend'],['other','Other']].forEach(function(pair){
+      xx=v2Tick(doc,xx+5,r4-14,pair[1],off&&view.visitReason===pair[0],'visit_reason_'+pair[0],8,6.4);
+    });
+    const r5=r4-19;
+    v2Text(doc,ML+labW,r5-10,'Other reason:',7,false,V2_GREY);
+    v2FieldText(doc,ML+labW+52,r5-14,CW-labW-52,13,view.visitOther,7.5);
+    y=v2Section(doc,r5-28,'PROPERTY','');
+    const ptype=propertyTypeOf(view);
+    const p1=y;
+    v2Text(doc,ML,p1-11,'Property type',7.5,true,V2_GREY);
+    xx=ML+78;
+    ['House','Unit','Townhouse','Duplex','Villa','Other'].forEach(function(o){
+      xx=v2Tick(doc,xx,p1-14,o,ptype.tick===o,'ptype_'+o.toLowerCase(),9,7.5)+8;
+    });
+    v2Text(doc,xx+2,p1-11,'Other:',7,false,V2_GREY);
+    v2FieldText(doc,xx+28,p1-15,Math.max(36,MR-(xx+28)),13,ptype.other,7.5,{min:6});
+    const p2=p1-19;
+    v2Text(doc,ML,p2-11,'No. of levels',7.5,true,V2_GREY);
+    xx=ML+78;
+    [1,2,3].forEach(function(o){
+      xx=v2Tick(doc,xx,p2-14,String(o),String(view.levels)===String(o),'levels_'+o,9,7.5)+8;
+    });
+    v2Text(doc,xx+10,p2-11,'No. of bedrooms',7.5,true,V2_GREY);
+    xx=xx+10+hw('No. of bedrooms',7.5,true)+8;
+    [1,2,3,4,5].forEach(function(o){
+      xx=v2Tick(doc,xx,p2-14,String(o),String(view.beds)===String(o),'beds_'+o,9,7.5)+6;
+    });
+    v2Text(doc,xx+8,p2-11,'No. of smoke alarms',7.5,true,V2_GREY);
+    v2FieldText(doc,xx+8+hw('No. of smoke alarms',7.5,true)+6,p2-15,28,13,view.alarmCount?String(view.alarmCount):'',8);
+    const p3=p2-19;
+    v2Text(doc,ML,p3-11,'Ladder required',7.5,true,V2_GREY);
+    xx=ML+78;
+    ['Sm','Med','Lg','XL'].forEach(function(o){
+      xx=v2Tick(doc,xx,p3-14,o,view.ladder===o,'ladder_'+o.toLowerCase(),9,7.5)+8;
+    });
+    v2Text(doc,xx+8,p3-11,'Alarm locations',7.5,true,V2_GREY);
+    xx=xx+8+hw('Alarm locations',7.5,true)+8;
+    xx=v2Tick(doc,xx,p3-14,'As per previous',!!view.asPrev,'loc_as_prev',9,7.5)+8;
+    v2Tick(doc,xx,p3-14,'As per photos',!!view.asPhotos,'loc_as_photos',9,7.5);
+    const cols=[['No.',22],['Location (room)',100],['Mount',52],['Manufacturer',70],['Model',62],['Power',96],['Sensor',84],['Expiry',53.28]];
+    y=v2Section(doc,p3-30,'ALARM DETAILS','   one row per alarm   |   power: 240V = mains (Clipsal SMA4 = 240V)   |   expiry MM/YYYY = replace-by date');
+    const nrow=5,rh=84,hh=22;
+    const top=y;
+    const xs=[ML];
+    cols.forEach(function(col){xs.push(xs[xs.length-1]+col[1])});
+    v2Fill(doc,ML,top-hh,CW,hh,V2_HEAD);
+    cols.forEach(function(col,i){
+      const cx=xs[i]+col[1]/2;
+      if(i===7){
+        v2Text(doc,cx,top-8,'Expiry',7,true,V2_DARK,'c');
+        v2Text(doc,cx,top-17,'MM/YYYY',7,true,V2_DARK,'c');
+      }else v2Text(doc,cx,top-14,col[0],7,true,V2_DARK,'c');
+    });
+    const bodyTop=top-hh;
+    for(let r=0;r<nrow;r++){
+      const ry=bodyTop-(r+1)*rh;
+      if(r%2)v2Fill(doc,ML,ry,CW,rh,V2_ALT);
+      drawDetailRow(doc,rows[r]||{n:r+1,present:false},xs,cols,ry,rh);
+    }
+    const bottom=bodyTop-nrow*rh;
+    v2Stroke(doc,ML,bottom,CW,top-bottom,V2_LINE,0.6);
+    v2Line(doc,ML,bodyTop,MR,bodyTop,V2_LINE,0.6);
+    for(let r=1;r<nrow;r++){
+      const yy=bodyTop-r*rh;
+      v2Line(doc,ML,yy,MR,yy,V2_LINE,0.6);
+    }
+    for(let i=1;i<xs.length-1;i++)v2Line(doc,xs[i],bottom,xs[i],top,V2_LINE,0.6);
+    v2Text(doc,ML,bottom-11,'Location examples: Hallway, Entryway, Bedroom (add no.), Lounge, Dining, Laundry, Garage, Kitchen, Sunroom, Stairs. Add adjacent detail in Notes if needed.',6.2,false,V2_GREY);
+    v2Text(doc,ML,bottom-20,'Power may be more than one, e.g. 240V + 10yr lithium backup. Record dB and test results on page 2.',6.2,false,V2_GREY);
+    v2Footer(doc,page,total);
+  }
+  function drawDetailRow(doc,alarm,xs,cols,ry,rh){
+    const n=alarm.n||0;
+    doc.cmd('% row:'+n+'\n');
+    if(alarm.present)doc.cmd('% alarm:'+n+'\n');
+    v2Text(doc,xs[0]+cols[0][1]/2,ry+rh/2-4,String(n),11,true,V2_DARK,'c');
+    v2FieldText(doc,xs[1]+3,ry+6,cols[1][1]-6,rh-12,locationText(alarm),8,{multi:true,min:6.5});
+    v2Tick(doc,xs[2]+4,ry+rh/2+4,'Ceiling',alarm.present&&alarm.mount==='Ceiling','a'+n+'_mount_ceiling',10,7);
+    v2Tick(doc,xs[2]+4,ry+rh/2-16,'Wall',alarm.present&&alarm.mount==='Wall','a'+n+'_mount_wall',10,7);
+    v2FieldText(doc,xs[3]+3,ry+6,cols[3][1]-6,rh-12,alarm.present?safeLine(alarm.manufacturer):'',8,{multi:true,min:6});
+    v2FieldText(doc,xs[4]+3,ry+6,cols[4][1]-6,rh-12,alarm.present?safeLine(alarm.model):'',8,{multi:true,min:6});
+    const powers=alarm.present?powerFlags(alarm):{};
+    const px=xs[5];
+    v2Tick(doc,px+3,ry+rh/2+4,'240V',!!powers['240v'],'a'+n+'_power_240v',8,6.2);
+    v2Tick(doc,px+42,ry+rh/2+4,'9V',!!powers['9v'],'a'+n+'_power_9v',8,6.2);
+    v2Tick(doc,px+3,ry+rh/2-16,'Ni-Mh',!!powers['Ni-Mh'],'a'+n+'_power_nimh',8,6.2);
+    v2Tick(doc,px+42,ry+rh/2-16,'10yr lithium',!!powers.Lithium,'a'+n+'_power_lithium',8,6.2);
+    const sensors=alarm.present?sensorFlags(alarm):{};
+    const sx=xs[6];
+    v2Tick(doc,sx+3,ry+rh/2+4,'Photo-Electric',!!sensors['Photo-Electric'],'a'+n+'_sensor_photo',8,6);
+    v2Tick(doc,sx+3,ry+rh/2-16,'Ionization',!!sensors.Ionization,'a'+n+'_sensor_ion',8,6);
+    v2Tick(doc,sx+48,ry+rh/2-16,'Heat',!!sensors.Heat,'a'+n+'_sensor_heat',8,6);
+    v2FieldText(doc,xs[7]+2,ry+6,cols[7][1]-4,rh-12,alarm.present?expiryOnly(alarm.expiry):'',8,{min:6});
+  }
+  function drawV2Page2(doc,view,rows,page,total){
+    doc.cmd('% worksheet-v2\n');
+    const H=PAGE_H,ML=V2_ML,MR=V2_MR,CW=V2_CW;
+    v2Logo(doc,ML,H-48,16,16);
+    v2Text(doc,ML+22,H-38,'Smoke Alarm Testing & Maintenance Log',10,true,V2_DARK);
+    v2Text(doc,ML+22,H-49,'Clarence Coast Smoke Alarms  |  0412 092 233',7,false,V2_GREY);
+    v2Text(doc,MR-196,H-42,'Property address',7,true,V2_GREY,'r');
+    v2FieldText(doc,MR-190,H-50,190,16,view.address,7.5,{min:5.5});
+    v2Line(doc,ML,H-56,MR,H-56,V2_RED,1.2);
+    let y=v2Section(doc,H-72,'ALARM CHECKS & ACTIONS','   tick Yes / No as in the app   |   N/A: battery = lithium sealed, cleaned = new alarm');
+    const checks=[['New alarm?','new'],['Complies AS3786*1','comply'],['New battery','battery'],['Located correctly*2','located'],['Test button works','button'],['Firmly affixed','affixed'],['Cleaned','cleaned']];
+    const actionW=108;
+    const each=(CW-22-34-48-actionW-26)/checks.length;
+    const cols2=[['No.',22]].concat(checks.map(function(c){return [c[0],each]})).concat([['dB @ 3m',34],['Result',48],['Action / observation codes',actionW],['Photo',26]]);
+    const xs=[ML];
+    cols2.forEach(function(col){xs.push(xs[xs.length-1]+col[1])});
+    const top=y,hh=26,rh=58,nrow=5;
+    v2Fill(doc,ML,top-hh,CW,hh,V2_HEAD);
+    cols2.forEach(function(col,i){
+      const cx=xs[i]+col[1]/2;
+      const name=col[0];
+      if(name==='Action / observation codes'){
+        v2Text(doc,cx,top-11,'Action / observation',6.2,true,V2_DARK,'c');
+        v2Text(doc,cx,top-20,'codes (see key)',6.2,true,V2_DARK,'c');
+      }else if(checks.some(function(c){return c[0]===name})){
+        const words=name.split(' ');
+        if(words.length===1)v2Text(doc,cx,top-16,name,6.1,true,V2_DARK,'c');
+        else{
+          v2Text(doc,cx,top-11,words.slice(0,-1).join(' '),5.8,true,V2_DARK,'c');
+          v2Text(doc,cx,top-20,words[words.length-1],5.8,true,V2_DARK,'c');
+        }
+      }else v2Text(doc,cx,top-16,name,6.3,true,V2_DARK,'c');
+    });
+    const bodyTop=top-hh;
+    for(let r=0;r<nrow;r++){
+      const ry=bodyTop-(r+1)*rh;
+      if(r%2)v2Fill(doc,ML,ry,CW,rh,V2_ALT);
+      drawCheckRow(doc,rows[r]||{n:r+1,present:false},xs,cols2,checks,ry,rh);
+    }
+    const bottom=bodyTop-nrow*rh;
+    v2Stroke(doc,ML,bottom,CW,top-bottom,V2_LINE,0.6);
+    v2Line(doc,ML,bodyTop,MR,bodyTop,V2_LINE,0.6);
+    for(let r=1;r<nrow;r++)v2Line(doc,ML,bodyTop-r*rh,MR,bodyTop-r*rh,V2_LINE,0.6);
+    for(let i=1;i<xs.length-1;i++)v2Line(doc,xs[i],bottom,xs[i],top,V2_LINE,0.6);
+    y=v2Section(doc,bottom-18,'ACTION / OBSERVATION CODES','   write codes in the Action column, separated by commas');
+    const codes=[['SV','Tested, sound tested & cleaned'],['NB','New battery installed'],['LI','Lithium / 10yr battery (sealed)'],['NEW','Installed new alarm'],['RO','Replaced - out of date / expired'],['RFT','Replaced - faulty'],['RB','Replaced - burnt out'],['RFS','Replaced - failed sound test / no sound'],['RBP','Replaced - beeping / chirping'],['BP','Base plate only on arrival - alarm fitted'],['TMP','Temporary alarm installed'],['RF','RF / interconnected alarm'],['NR','Not required / removed'],['SAL','Alarms salvaged']];
+    const kw=CW/3,rowsK=5,kStep=13;
+    const kyTop=y-2;
+    const kh=rowsK*kStep+8;
+    v2Round(doc,ML,kyTop-kh,CW,kh,3,V2_ALT);
+    codes.forEach(function(pair,k){
+      const col=Math.floor(k/rowsK),row=k%rowsK;
+      const x=ML+6+col*kw;
+      const yy=kyTop-14-row*kStep;
+      v2Text(doc,x,yy,pair[0],7.5,true,V2_RED);
+      const maxW=kw-34;
+      let ds=7.2;
+      while(ds>5.5&&hw(pair[1],ds,false)>maxW)ds-=0.25;
+      v2Text(doc,x+26,yy,pair[1],ds,false,V2_DARK);
+    });
+    y=v2Section(doc,kyTop-kh-16,'VISIT OBSERVATIONS','');
+    const obs=[['obs_all_pass','All alarms tested & passed',view.obs.allPass],['obs_stra','NSW STRA compliant',false],['obs_interconn','All alarms interconnected',false],['obs_new','New alarm(s) installed',view.obs.anyNew],['obs_replaced','Faulty / expired alarm(s) replaced',view.obs.anyReplace],['obs_notreq','Alarm not required / removed',false],['obs_batt_tenant','Tenant had tried to change battery',false],['obs_callout','Service call - alarm beeping',view.obs.callout],['obs_salvaged','Alarms salvaged',false]];
+    const oy=y-2;
+    obs.forEach(function(item,k){
+      const col=k%3,row=Math.floor(k/3);
+      v2Tick(doc,ML+2+col*(CW/3),oy-14-row*16,item[1],!!item[2],item[0],9,7.2);
+    });
+    const accessY=oy-14-3*16;
+    v2Text(doc,ML+2,accessY+2,'Access:',8,true,V2_GREY);
+    xxAccess(doc,view,accessY);
+    y=v2Section(doc,accessY-20,'NOTES / COMMENTS','');
+    const nh=64;
+    v2FieldText(doc,ML,y-nh-2,CW,nh,view.notes.join(' | '),8,{multi:true,min:6});
+    y=v2Section(doc,y-nh-16,'RESULT & SIGN-OFF','');
+    const sy=y-2;
+    v2Text(doc,ML,sy-11,'Overall result',7.5,true,V2_GREY);
+    let xx=v2Tick(doc,ML+70,sy-15,'Pass / compliant',view.result==='pass'||view.result==='replace','overall_pass',10,8);
+    xx=v2Tick(doc,xx+10,sy-15,'Fail / follow-up required',view.result==='fail','overall_fail',10,8);
+    v2Tick(doc,xx+12,sy-15,'Initial compliance',false,'overall_initial',10,8);
+    const sy2=sy-22;
+    v2Text(doc,ML,sy2-11,'Next service due',7.5,true,V2_GREY);
+    v2FieldText(doc,ML+72,sy2-18,74,16,view.nextDue,8);
+    v2Text(doc,ML+150,sy2-11,'DD/MM/YYYY',6.5,false,V2_GREY);
+    v2Text(doc,ML+214,sy2-11,'Technician signature',7.5,true,V2_GREY);
+    v2Field(doc,ML+296,sy2-18,140,16);
+    v2Text(doc,ML+444,sy2-11,'Date',7.5,true,V2_GREY);
+    v2Field(doc,ML+466,sy2-18,CW-466,16);
+    v2Footer(doc,page,total);
+  }
+  function xxAccess(doc,view,y){
+    let xx=v2Tick(doc,V2_ML+46,y,'Tenant present',!!view.accessTenant,'access_tenant',9,7.5);
+    xx=v2Tick(doc,xx+10,y,'Keys from agent',!!view.accessKeys,'access_keys',9,7.5);
+    v2Tick(doc,xx+10,y,'Vacant / changeover',!!view.accessVacant,'access_vacant',9,7.5);
+  }
+  function drawCheckRow(doc,alarm,xs,cols2,checks,ry,rh){
+    const n=alarm.n||0;
+    doc.cmd('% row:'+n+'\n');
+    if(alarm.present)doc.cmd('% alarm:'+n+'\n');
+    v2Text(doc,xs[0]+cols2[0][1]/2,ry+rh/2-4,String(n),10,true,V2_DARK,'c');
+    checks.forEach(function(pair,j){
+      const x0=xs[j+1];
+      const state=ynState(alarm,pair[1]);
+      if(pair[1]==='battery'||pair[1]==='cleaned'){
+        v2Tick(doc,x0+3,ry+rh-16,'Yes',state==='Yes','a'+n+'_'+pair[1]+'_yes',8,6.5);
+        v2Tick(doc,x0+3,ry+rh-31,'No',state==='No','a'+n+'_'+pair[1]+'_no',8,6.5);
+        v2Tick(doc,x0+3,ry+3,'N/A',state==='N/A','a'+n+'_'+pair[1]+'_na',8,6.5);
+      }else{
+        v2Tick(doc,x0+3,ry+rh/2+2,'Yes',state==='Yes','a'+n+'_'+pair[1]+'_yes',8,6.5);
+        v2Tick(doc,x0+3,ry+rh/2-14,'No',state==='No','a'+n+'_'+pair[1]+'_no',8,6.5);
+      }
+    });
+    let i=1+checks.length;
+    v2FieldText(doc,xs[i]+2,ry+5,cols2[i][1]-4,rh-10,alarm.present?safeLine(alarm.db):'',8,{min:6});
+    i++;
+    const result=passFail(alarm);
+    v2Tick(doc,xs[i]+3,ry+rh/2+2,'Pass',result==='Pass','a'+n+'_result_pass',8,6.5);
+    v2Tick(doc,xs[i]+3,ry+rh/2-14,'Fail',result==='Fail','a'+n+'_result_fail',8,6.5);
+    i++;
+    v2FieldText(doc,xs[i]+2,ry+4,cols2[i][1]-4,rh-8,actionCodes(alarm),7,{multi:true,min:5.5});
+    i++;
+    const photo=!!(alarm.present&&(alarm.photos||[]).length);
+    v2Check(doc,xs[i]+cols2[i][1]/2-5,ry+rh/2-5,10,photo,'a'+n+'_photo');
   }
   function drawWorksheet(job,form,abn){
     const view=worksheetView(job,form,abn);
-    const slots=view.list.slice();
-    const pairs=Math.max(2,Math.ceil(slots.length/2));
-    while(slots.length<pairs*2)slots.push({});
     const doc=new Doc();
-    let y=formBanner(doc,view,false);
-    slots.forEach(function(alarm,i){
-      const n=i+1;
-      if(n>1&&n%2===1){
-        doc.breakPage();
-        y=formBanner(doc,view,true);
+    const per=5;
+    const groups=Math.max(1,Math.ceil(view.alarms.length/per));
+    const total=groups*2;
+    for(let g=0;g<groups;g++){
+      const slice=[];
+      for(let i=0;i<per;i++){
+        const src=view.alarms[g*per+i];
+        slice.push(src||{n:g*per+i+1,present:false,yn:{}});
       }
-      y=drawAlarmBlock(doc,alarm||{},n,y);
-      if(n%2===0&&n>=4)formFooter(doc);
-    });
+      if(g)doc.breakPage();
+      drawV2Page1(doc,view,slice,g*2+1,total);
+      doc.breakPage();
+      drawV2Page2(doc,view,slice,g*2+2,total);
+    }
     return doc.finish();
   }
   function printPlan(jobs,forms,options){
