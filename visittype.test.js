@@ -73,7 +73,10 @@ test('the worksheet, service report and invoice name the off-annual visit',funct
   assert.match(sheet,/Off-annual service/);
   assert.match(sheet,/Alarm replacement/);
   assert.match(sheet,/\/Count 2/);
-  assert.match(sheet,/strike:smoke/);
+  assert.match(sheet,/tick:visit_off/);
+  assert.match(sheet,/tick:visit_reason_replacement/);
+  assert.match(sheet,/tick:a1_button_no/);
+  assert.equal(sheet.includes('tick:visit_annual'),false);
   const cert=portal.localCertificate(made.job,made.form);
   const view=certs.viewModel(cert);
   assert.equal(view.serviceReason,'Off-annual service');
