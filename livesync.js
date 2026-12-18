@@ -969,10 +969,29 @@
   function client(){
     return {auth:auth,db:db,fb:fb,ready:!!(auth&&db&&fb)};
   }
+  const SMOKE_CALENDAR_ID='a7rbih2gfr6rcfol434u08lt4k@group.calendar.google.com';
+  const SMOKE_CALENDAR_NAME='Smoke alarm calendar';
+  const PERSONAL_CALENDAR_MSG='The personal calendar is not used. Smoke alarms stay on the smoke alarm calendar.';
+  function acceptedCalendar(choice,email){
+    const pick=globalThis.CCSACalPick;
+    if(pick&&pick.settle){
+      const settled=pick.settle(choice&&choice.id?choice:null,email||'');
+      return {id:settled.id,summary:settled.summary||SMOKE_CALENDAR_NAME,blocked:!!settled.blocked,error:settled.error||'',replaced:settled.replaced||''};
+    }
+    const id=choice&&choice.id?String(choice.id).trim():'';
+    const account=String(email||'').trim().toLowerCase();
+    if(!id||id.toLowerCase()==='primary'||(account&&id.toLowerCase()===account)){
+      return {id:SMOKE_CALENDAR_ID,summary:SMOKE_CALENDAR_NAME,blocked:!!id,error:id?PERSONAL_CALENDAR_MSG:'',replaced:id};
+    }
+    return {id:id,summary:String((choice&&choice.summary)||''),blocked:false,error:'',replaced:''};
+  }
   async function saveCalendarChoice(choice){
     if(!state.user||!db||!fb||!choice||!choice.id)return;
+    const accepted=acceptedCalendar(choice,state.user.email);
+    const check=acceptedCalendar({id:accepted.id,summary:accepted.summary},state.user.email);
+    if(!accepted.id||check.blocked)return;
     await fb.setDoc(fb.doc(db,'users',state.user.uid,'settings','calendar'),plain({
-      calendarId:String(choice.id),summary:String(choice.summary||''),
+      calendarId:accepted.id,summary:accepted.summary||'',
       email:String(state.user.email||'').trim().toLowerCase(),
       updated:choice.updated||new Date().toISOString()
     }));
@@ -983,7 +1002,10 @@
     if(!snap.exists())return null;
     const d=snap.data()||{};
     if(!d.calendarId)return null;
-    return {id:String(d.calendarId),summary:String(d.summary||''),updated:d.updated||''};
+    const accepted=acceptedCalendar({id:d.calendarId,summary:d.summary},state.user.email);
+    if(!accepted.id||acceptedCalendar({id:accepted.id},state.user.email).blocked)return null;
+    if(accepted.blocked)return {id:accepted.id,summary:accepted.summary,updated:d.updated||'',migrated:true,replaced:String(d.calendarId)};
+    return {id:accepted.id,summary:accepted.summary,updated:d.updated||''};
   }
   return {
     configReady:configReady,signInPlan:signInPlan,browserHelp:browserHelp,openingHelp:openingHelp,hostingNotice:hostingNotice,technicianFromAccount:technicianFromAccount,worksheetTech:worksheetTech,sameOriginAuth:sameOriginAuth,signInFailure:signInFailure,redirectFollowUp:redirectFollowUp,docId:docId,photoFits:photoFits,statusLabel:statusLabel,panelHTML:panelHTML,
@@ -991,6 +1013,6 @@
     contentSig:contentSig,needsPush:needsPush,isQuotaError:isQuotaError,quotaMessage:quotaMessage,simulateSyncDay:simulateSyncDay,
     flushAllowed:flushAllowed,planJobWrite:planJobWrite,buildJobWrite:buildJobWrite,
     boot:boot,signIn:signIn,signOut:signOut,syncNow:syncNow,afterSave:afterSave,afterPhoto:afterPhoto,afterPhotoDelete:afterPhotoDelete,beforeClearAll:beforeClearAll,
-    client:client,state:current,saveCalendarChoice:saveCalendarChoice,loadCalendarChoice:loadCalendarChoice
+    client:client,state:current,acceptedCalendar:acceptedCalendar,saveCalendarChoice:saveCalendarChoice,loadCalendarChoice:loadCalendarChoice
   };
 });
