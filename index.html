@@ -441,7 +441,7 @@ parse_Primary(n.content)}catch(l){}a="/EncryptionInfo";n=Qe.find(e,a);if(!n||!n.
 <script src="calpush.js"></script><script src="alarmedit.js"></script><script src="labelread.js"></script><script src="addressfind.js"></script><script src="sheetfill.js"></script><script src="jobrefresh.js"></script><script src="gsignin.js"></script><script src="calpick.js"></script><script src="pdflib.js"></script><script src="transfer.js"></script><script src="firebase-config.js"></script><script src="livesync.js"></script><script src="visittype.js"></script><script src="portaldata.js"></script><script src="certificate.js"></script><script src="invoice.js"></script><script src="requests.js"></script><script src="portaladmin.js"></script>
 <script>'use strict';
 /* Clarence Coast Smoke Alarms – on-site worksheet app. All job data stays on this device (localStorage + IndexedDB for photos). */
-const APP_VERSION='2.76.0 (20261218)';
+const APP_VERSION='2.77.0 (20261218)';
 /* Live Google Calendar sync. Paste an OAuth *Web* client id below. Leave it empty to keep file import only — the app still runs.
    Google Cloud Console: enable the Calendar API, then create an OAuth client (type Web application).
    Authorized JavaScript origins must include the GitHub Pages origin, https://adamcw68.github.io
@@ -1952,7 +1952,7 @@ function addOffAnnualVisit(id){
 function jobAddressInner(j){const f=j&&FORMS[j.id];
   const lines=window.CCSAAddress&&CCSAAddress.addressLines?CCSAAddress.addressLines((f&&f.addr)||(j&&j.addr),j&&j.street,j&&j.town):{line1:(j&&(j.street||j.addr))||'',line2:''};
   return `<span class="jobaddr"><span class="jobst">${esc(lines.line1||'')}</span>${lines.line2?`<span class="jobsub">${esc(lines.line2)}</span>`:''}</span>`}
-function paintHead(j){if(!j)return;const st=statusOf(j),h=$('header');h.className='st-'+st+' job';
+function paintHead(j){if(!j)return;if(editingField()&&document.activeElement.tagName==='SELECT')return;const st=statusOf(j),h=$('header');h.className='st-'+st+' job';
   const addr=jobAddressInner(j);
   $('#ttl').innerHTML=addr+`<span class="badge hst sb sb-${st}">${ST[st]}${replaceDue(j)?' · ⚠️ Replace due':''}</span>`;
   const lead=document.getElementById('joblead');if(lead)lead.innerHTML=addr}
@@ -2175,18 +2175,26 @@ function bindForm(j,f){
       else{const fin=SheetFill.soundFinal(typed);if(!fin.ok){t.value=prev;toast(fin.message);return}v=fin.value;t.value=v}}
     if(t.dataset.path==='date'){f.dateSet=true;f.dateAuto=false;paintSvcDate(t.value)}
     if(t.dataset.path==='done'){applyDone(f,!!t.checked);const dateEl=m.querySelector('[data-path="date"]');if(dateEl)dateEl.value=f.date||'';paintSvcDate(f.date);touch(j.id);return}
-    setPath(f,t.dataset.path,v);touch(j.id)};
+    setPath(FORMS[j.id]||f,t.dataset.path,v);touch(j.id)};
   m.onchange=e=>{const t=e.target;if(t.dataset.path==='done'&&t.checked!==!!f.done)return;if(t.dataset.tother){addRecent(f.techOther);save(LS.forms,FORMS);return}
-    if(t.dataset.path==='agent'&&window.SheetFill){const ag=SheetFill.agencyFields(t.value);t.value=ag.agent;setPath(f,'agent',ag.agent);f.agentSet=true;j.agent=ag.agent;if(ag.tenancy){f.tenancy=ag.tenancy;f.tenancySet=true;j.section=ag.tenancy;const box=m.querySelector('[data-tenancy]');if(box)box.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===ag.tenancy))}save(LS.jobs,JOBS);touch(j.id)}
+    if(t.dataset.path==='agent'&&window.SheetFill){const ag=SheetFill.agencyFields(t.value);const live=FORMS[j.id]||f;if(t.value!==ag.agent&&!(t.matches&&menuOpen(t)))t.value=ag.agent;setPath(live,'agent',ag.agent);live.agentSet=true;j.agent=ag.agent;if(ag.tenancy){live.tenancy=ag.tenancy;live.tenancySet=true;j.section=ag.tenancy;if(!menuOpen(t)){const box=m.querySelector('[data-tenancy]');if(box)box.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===ag.tenancy))}}save(LS.jobs,JOBS);touch(j.id)}
     if(/\.db$/.test(t.dataset.path||'')&&window.SheetFill){const fin=SheetFill.soundFinal(t.value);t.value=fin.ok?fin.value:(getPath(f,t.dataset.path)||'');setPath(f,t.dataset.path,t.value);touch(j.id);save(LS.forms,FORMS)}
     if(t.dataset.path==='done'||t.dataset.path==='asPhotos')save(LS.forms,FORMS);
     if(t.dataset.path==='done'){portalNudge();if(t.checked)noteMarkedDone(j);const pr=$('#donepr');if(pr){pr.hidden=!(t.checked&&!isArch(j));if(!pr.hidden)pr.scrollIntoView({block:'nearest',behavior:'smooth'})}}
-    if(t.dataset.brand!=null){const i=+t.dataset.brand,a=f.al[i],custom=m.querySelector('[data-custom="brand'+i+'"]');
-      if(t.value==='Other'){if(custom){custom.hidden=false;custom.value=a.manufacturer||'';custom.focus()}return}
-      a.manufacturer=t.value;if(custom){custom.hidden=true;custom.value=t.value}const mb=document.getElementById('modelbox'+i);if(mb)mb.innerHTML=modelChoiceHTML(a,i);touch(j.id);save(LS.forms,FORMS);return}
-    if(t.dataset.model!=null){const i=+t.dataset.model,a=f.al[i],custom=m.querySelector('[data-custom="model'+i+'"]');
-      if(t.value==='Other'){if(custom){custom.hidden=false;custom.value=a.model||'';custom.focus()}return}
-      a.model=t.value;if(custom){custom.hidden=true;custom.value=t.value}touch(j.id);save(LS.forms,FORMS);return}
+    if(t.dataset.brand!=null){const i=+t.dataset.brand,live=FORMS[j.id]||f,a=(live.al&&live.al[i])||f.al[i],custom=m.querySelector('[data-custom="brand'+i+'"]');
+      if(!a)return;
+      const showOther=()=>{if(custom){custom.hidden=false;custom.value=a.manufacturer||'';custom.focus()}};
+      if(t.value==='Other'){if(menuOpen(t)){if(!t._brandWait){t._brandWait=true;t.addEventListener('blur',function wait(){t._brandWait=false;t.removeEventListener('blur',wait);if(t.value==='Other')showOther();})}}else showOther();return}
+      if(menuOpen(t)&&a.manufacturer===t.value)return;
+      a.manufacturer=t.value;if(custom){custom.value=t.value;if(!custom.hidden)custom.hidden=true}touch(j.id);save(LS.forms,FORMS);
+      const mb=document.getElementById('modelbox'+i);const cur=(FORMS[j.id]||f).al[i]||a;if(mb)mb.innerHTML=modelChoiceHTML(cur,i);
+      return}
+    if(t.dataset.model!=null){const i=+t.dataset.model,live=FORMS[j.id]||f,a=(live.al&&live.al[i])||f.al[i],custom=m.querySelector('[data-custom="model'+i+'"]');
+      if(!a)return;
+      const showOther=()=>{if(custom){custom.hidden=false;custom.value=a.model||'';custom.focus()}};
+      if(t.value==='Other'){if(menuOpen(t)){if(!t._modelWait){t._modelWait=true;t.addEventListener('blur',function wait(){t._modelWait=false;t.removeEventListener('blur',wait);if(t.value==='Other')showOther();})}}else showOther();return}
+      if(menuOpen(t)&&a.model===t.value)return;
+      a.model=t.value;if(custom){custom.value=t.value;if(!custom.hidden)custom.hidden=true}touch(j.id);save(LS.forms,FORMS);return}
     if(t.dataset.photo){const files=[...t.files],q=t.dataset.quick,sl=t.dataset.photo;t.value='';if(files.length)Promise.resolve(addPhotos(j,f,sl,files)).then(()=>{if(q){delete QSEL[j.id];paintQuick(f)}})}};
   m.onclick=e=>{
     const b=e.target.closest('button');if(!b||!b.parentElement||!m.contains(b))return;
@@ -2592,16 +2600,22 @@ function portalHTML(){return window.CCSAPortal?CCSAPortal.panelHTML():''}
 function bindPortal(root){if(window.CCSAPortal)CCSAPortal.bind(root)}
 function portalNudge(){if(window.CCSAInvoice&&CCSAInvoice.syncDrafts)CCSAInvoice.syncDrafts();if(window.CCSAPortal&&CCSAPortal.onArchived)CCSAPortal.onArchived()}
 function paintSync(){applySignedCalendar();pullRemoteCalendarChoice();const el=document.getElementById('syncpanel');if(el&&window.CCSASync){el.outerHTML=CCSASync.panelHTML(CCSASync.state());bindSync(document.getElementById('syncpanel'))}const tech=document.getElementById('settech');if(tech&&!(tech.contains(document.activeElement))){tech.outerHTML=setTechHTML();bindSetTech()}if(window.CCSAPortal&&CCSAPortal.onSync)CCSAPortal.onSync();const open=JOBS.find(x=>x.id===openJobId());if(open)paintHead(open)}
+/* A native select stays focused while its menu is open. Rebuilding the page then removes that element and the menu closes. */
+function menuOpen(el){try{return !!(el&&el.matches&&el.matches(':open'))}catch(e){return false}}
+function editingField(){const el=document.activeElement;return !!(el&&/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))}
+let syncPaintHold=false;
+function releaseSyncPaint(){if(!syncPaintHold||editingField())return;syncPaintHold=false;const id=openJobId();if(id)renderJob(id);else if(onList())renderList()}
+document.addEventListener('focusout',()=>setTimeout(releaseSyncPaint,0));
 async function saveSyncBackup(id){const pack=await worksheetPack();const db=await new Promise((res,rej)=>{const r=indexedDB.open('ccsa-sync',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('backups'))r.result.createObjectStore('backups',{keyPath:'id'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});await new Promise((res,rej)=>{const t=db.transaction('backups','readwrite');t.objectStore('backups').put({id:id,at:new Date().toISOString(),json:JSON.stringify(pack)});t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
 async function backupForSync(){return saveSyncBackup('before-first-sync')}
 async function guardSnapshot(){return saveSyncBackup('downgrade-guard')}
 async function applySyncResult(result){const drop=new Set(result.dropJobs||[]);JOBS=(result.jobs||[]).filter(j=>j&&!drop.has(j.id));FORMS=result.forms||{};(result.dropJobs||[]).forEach(id=>{delete FORMS[id]});try{localStorage.setItem(LS.jobs,JSON.stringify(JOBS));localStorage.setItem(LS.forms,JSON.stringify(FORMS))}catch(e){toast('Storage full – could not save')}
   for(const id of result.dropPhotos||[]){try{await photoDel(id)}catch(e){}}
   for(const p of result.pullPhotos||[]){if(!p||!p.b64)continue;try{await photoPut({id:p.id,job:p.job||'',slot:p.slot||'',type:p.type||'image/jpeg',data:b642ab(p.b64),w:p.w||0,h:p.h||0,ts:p.ts||''})}catch(e){console.warn(e)}}
-  const typing=document.activeElement&&/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+  const typing=editingField();
   const openId=openJobId();
-  if(openId){if(!typing)renderJob(openId);const open=JOBS.find(x=>x.id===openId);if(open)paintHead(open)}
-  else if(!typing&&onList())renderList()}
+  if(openId){if(typing)syncPaintHold=true;else renderJob(openId);const open=JOBS.find(x=>x.id===openId);if(open)paintHead(open)}
+  else if(onList()){if(typing)syncPaintHold=true;else renderList()}}
 function syncHooks(){
   return {jobsKey:LS.jobs,formsKey:LS.forms,storage:localStorage,appVersion:APP_VERSION,getJobs:function(){return JOBS},getForms:function(){return FORMS},photoAll:function(){return photoAll().catch(function(){return []})},photoGet:function(id){return photoGet(id)},toB64:ab2b64,persistJobs:function(){try{localStorage.setItem(LS.jobs,JSON.stringify(JOBS))}catch(e){}},backup:backupForSync,guardSnapshot:guardSnapshot,applyResult:applySyncResult,paint:paintSync};
 }
